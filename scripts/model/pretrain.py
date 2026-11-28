@@ -1,5 +1,5 @@
 import argparse
-from typing import cast
+from typing import Any, cast
 
 import torch
 from omegaconf import DictConfig, OmegaConf
@@ -41,12 +41,19 @@ def main() -> int:
     model = BobertForPretraining(
         BobertEncoder(
             EncoderConfig(
-                mode=args.mode, max_seq_len=config.data.max_seq_len, **config.model
+                mode=args.mode,
+                max_seq_len=config.data.max_seq_len,
+                **cast(dict[str, Any], OmegaConf.to_container(config.model, resolve=True)),
             ),
             use_flash=True,
             activation_checkpointing=config.training.activation_checkpointing,
         ),
-        config.training.section_contrast_weight,
+        section_contrast_weight=float(config.training.section_contrast_weight),
+        strain_weight=float(config.training.get("strain_weight", 1.0)),
+        crop_contrast_weight=float(config.training.get("crop_contrast_weight", 0.0)),
+        crop_projector=bool(config.training.get("crop_projector", True)),
+        obj_strain_weight=float(config.training.get("obj_strain_weight", 0.0)),
+        tok_turn_weight=float(config.training.get("tok_turn_weight", 0.0)),
     )
     store = FeatureStore(feature_path(FEATURES_DIR, args.mode), args.mode)
     pretrain(model, store, config, DATA_DIR, artifacts.directory)

@@ -11,7 +11,7 @@ import polars as pl
 
 from core.artifacts import RunArtifacts, run_modes
 from core.modes import MODES
-from scripts.common.paths import BEATMAPS_PATH, RUNS_DIR
+from scripts.common.paths import BEATMAPS_PATH, RUNS_DIR, STRAINS_PATH
 
 RANKED_STATUSES = {"1", "2", "3", "ranked", "approved", "qualified"}
 LOVED_STATUSES = {"4", "loved"}
@@ -43,11 +43,21 @@ def encode_varint(value: int) -> bytes:
 def load_sets(artifacts: RunArtifacts) -> pl.DataFrame:
     mode = artifacts.mode
     indexed = pl.scan_parquet(artifacts.embeddings).select(id="beatmap_id")
+    strains = (
+        pl.scan_parquet(STRAINS_PATH)
+        .select(pl.col("beatmap_id").alias("id"), "actual_stars")
+        .filter(pl.col("actual_stars").is_finite())
+    )
     beatmaps = (
         pl.scan_parquet(BEATMAPS_PATH)
         .join(indexed, on="id", how="semi")
         .filter(pl.col("mode") == MODES[mode].label, pl.col("deleted_at").is_null())
         .unique("id")
+        .join(strains, on="id", how="left")
+        .with_columns(
+            pl.coalesce("actual_stars", "difficulty_rating").alias("difficulty_rating")
+        )
+        .drop("actual_stars")
         .sort("difficulty_rating")
     )
     return (

@@ -2,22 +2,24 @@ data:
   mode: std
   seed: 42
   sample_size: null
-  val_size: 20000
+  val_size: 10000
   max_seq_len: 4096
   min_sr: 2.0
   max_sr: 14.0
   num_workers: 2
 
 model:
-  d_model: 384
-  n_heads: 6
-  n_layers: 9
-  dim_feedforward: 1024
+  d_model: 512
+  n_heads: 8
+  n_layers: 12
+  dim_feedforward: 1408
   dropout: 0.1
   local_attention_window: 128
   local_attention_block_size: 256
-  global_attention_layers: [2, 5, 8]
+  global_attention_layers: [2, 5, 8, 11]
   feature_token_dim: 16
+  local_conv_kernel: 5
+  fp32_rope: true
 
 training:
   compile: true
@@ -30,6 +32,13 @@ training:
   warmup_ratio: 0.01
   min_lr_ratio: 0.005
   section_contrast_weight: 0.02
+  strain_weight: 0.0
+  obj_strain_weight: 0.5
+  tok_turn_weight: 0.25
+  crop_contrast_weight: 0.3
+  crop_projector: true
+  crop_max_len: 192
+  crop_short_prob: 0.5
   optimizer:
     adamw_lr: 2.0e-4
     adamw_wd: 0.05

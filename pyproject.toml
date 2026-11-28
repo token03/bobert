@@ -26,7 +26,6 @@ dependencies = [
 serve = ["torch==2.11.0"]
 train = [
     "torch==2.11.0",
-    "flash-attn==2.8.3; platform_machine == 'x86_64'",
     "dion",
     "duckdb>=1.5.4",
     "matplotlib>=3.10.6",
@@ -97,6 +96,5 @@ torch = [
     { index = "pytorch-cu128", group = "train", marker = "platform_machine == 'x86_64'" },
     { index = "pytorch-cpu", group = "serve" },
 ]
-flash-attn = { url = "https://github.com/lesj0610/flash-attention/releases/download/v2.8.3-cu12-torch2.11/flash_attn-2.8.3%2Bcu12torch2.11cxx11abiTRUE-cp312-cp312-linux_x86_64.whl" }
 parsecore = { git = "https://github.com/token03/parsecore.git" }
 dion = { git = "https://github.com/microsoft/dion.git", rev = "e64832041d8e01989abf609c9550f6307efbff2a" }

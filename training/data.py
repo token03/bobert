@@ -78,7 +78,7 @@ def strain_targets(
             {"beatmap_id": store.beatmap_ids, "position": np.arange(len(store))}
         )
         .join(strains, on="beatmap_id", how="inner")
-        .sort("beatmap_id")
+        .sort("position")
         .collect()
     )
     return (

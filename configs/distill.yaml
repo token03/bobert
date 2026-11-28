@@ -15,11 +15,13 @@ model:
   local_attention_block_size: 256
   global_attention_layers: [2, 5]
   feature_token_dim: 16
+  local_conv_kernel: 5
+  fp32_rope: true
 
 distill:
   rotation_seed: 1337
   online_epochs: 6
-  keep_layers: [0, 1, 2, 4, 6, 8]
+  keep_layers: [0, 1, 2, 6, 9, 11]
   calibration_maps: 1024
   loss:
     tokens: [1.5, 0.25]

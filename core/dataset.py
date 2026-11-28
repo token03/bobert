@@ -16,6 +16,18 @@ from torch.utils.data import DataLoader, Dataset, Sampler
 from .modes import MODES
 
 MAGIC = b"BOBFEAT1"
+OBJECT_STRAIN_MAGIC = b"BOBSTRN1"
+OBJECT_STRAIN_FIELDS = (
+    "aim",
+    "slider",
+    "snap",
+    "agility",
+    "flow",
+    "tap",
+    "speed",
+    "rhythm",
+    "reading",
+)
 FOOTER = struct.Struct("<Q8s")
 CODEC = pa.Codec("zstd", compression_level=3)
 
@@ -97,13 +109,13 @@ class FeatureWriter:
         self.temporary.unlink(missing_ok=True)
 
 
-def read_meta(path: str | Path) -> dict:
+def read_meta(path: str | Path, expected_magic: bytes = MAGIC) -> dict:
     path = Path(path)
     with path.open("rb") as file:
         file.seek(-FOOTER.size, os.SEEK_END)
         length, magic = FOOTER.unpack(file.read(FOOTER.size))
-        if magic != MAGIC:
-            raise ValueError(f"{path} is not a feature file")
+        if magic != expected_magic:
+            raise ValueError(f"{path} has unexpected magic {magic!r}")
         file.seek(-FOOTER.size - length, os.SEEK_END)
         meta = json.loads(file.read(length))
     return meta
@@ -179,6 +191,128 @@ class FeatureStore:
         return torch.from_numpy(rows[:max_seq_len].copy())
 
 
+class ObjectStrainWriter:
+    def __init__(
+        self,
+        path: str | Path,
+        mode: str = "std",
+        fields: Sequence[str] = OBJECT_STRAIN_FIELDS,
+    ):
+        self.path = Path(path)
+        self.mode = mode
+        self.fields = tuple(fields)
+        self.temporary = self.path.with_name(self.path.name + ".tmp")
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.file = self.temporary.open("wb")
+        self.beatmap_ids: list[int] = []
+        self.lengths: list[int] = []
+        self.block_sizes: list[int] = []
+        self.seen: set[int] = set()
+
+    def append(self, beatmap_id: int, length: int, block: bytes) -> None:
+        beatmap_id = int(beatmap_id)
+        if beatmap_id in self.seen:
+            return
+        self.file.write(block)
+        self.seen.add(beatmap_id)
+        self.beatmap_ids.append(beatmap_id)
+        self.lengths.append(int(length))
+        self.block_sizes.append(len(block))
+
+    def close(self) -> dict:
+        block_offsets = np.concatenate(
+            ([0], np.cumsum(self.block_sizes, dtype=np.int64))
+        )
+        sections = {}
+        for name, values in (
+            ("beatmap_id", np.asarray(self.beatmap_ids, dtype=np.int64)),
+            ("block_offsets", block_offsets.astype(np.int64)),
+            ("lengths", np.asarray(self.lengths, dtype=np.int64)),
+        ):
+            sections[name] = [self.file.tell(), len(values)]
+            self.file.write(values.tobytes())
+        meta = {
+            "mode": self.mode,
+            "fields": list(self.fields),
+            "dtype": "float16",
+            "compression": "zstd",
+            "maps": len(self.beatmap_ids),
+            "tokens": int(sum(self.lengths)),
+            "created_at": datetime.now(UTC).isoformat(),
+            "sections": sections,
+        }
+        encoded = json.dumps(meta).encode()
+        self.file.write(encoded)
+        self.file.write(FOOTER.pack(len(encoded), OBJECT_STRAIN_MAGIC))
+        self.file.flush()
+        os.fsync(self.file.fileno())
+        self.file.close()
+        os.replace(self.temporary, self.path)
+        return meta
+
+    def abort(self) -> None:
+        self.file.close()
+        self.temporary.unlink(missing_ok=True)
+
+
+class ObjectStrainStore:
+    def __init__(self, path: str | Path, mode: str | None = None):
+        self.path = Path(path)
+        self.meta = read_meta(self.path, OBJECT_STRAIN_MAGIC)
+        self.mode = self.meta["mode"]
+        if mode is not None and self.mode != mode:
+            raise ValueError(f"{self.path} holds {self.mode} object strains, not {mode}")
+        self.field_names = tuple(self.meta["fields"])
+        self.beatmap_ids = read_section(self.path, self.meta, "beatmap_id")
+        self.block_offsets = read_section(self.path, self.meta, "block_offsets")
+        self.lengths = read_section(self.path, self.meta, "lengths")
+        order = np.argsort(self.beatmap_ids)
+        self._sorted_ids = self.beatmap_ids[order]
+        self._sorted_order = order
+        self._blocks: np.ndarray | None = None
+
+    @property
+    def blocks(self) -> np.ndarray:
+        if self._blocks is None:
+            size = int(self.block_offsets[-1])
+            self._blocks = (
+                np.memmap(self.path, dtype=np.uint8, mode="r", shape=(size,))
+                if size
+                else np.empty(0, dtype=np.uint8)
+            )
+        return self._blocks
+
+    def __getstate__(self):
+        return {**self.__dict__, "_blocks": None}
+
+    def __len__(self) -> int:
+        return len(self.beatmap_ids)
+
+    def position_of(self, beatmap_id: int) -> int | None:
+        idx = int(np.searchsorted(self._sorted_ids, beatmap_id))
+        if idx < len(self._sorted_ids) and int(self._sorted_ids[idx]) == beatmap_id:
+            return int(self._sorted_order[idx])
+        return None
+
+    def vector(self, position: int, max_seq_len: int | None = None) -> torch.Tensor:
+        length = int(self.lengths[position])
+        dim = len(self.field_names)
+        block = self.blocks[
+            int(self.block_offsets[position]) : int(self.block_offsets[position + 1])
+        ]
+        rows = np.frombuffer(
+            CODEC.decompress(block, decompressed_size=length * dim * 2, asbytes=True),
+            dtype=np.float16,
+        ).reshape(length, dim)
+        return torch.from_numpy(rows[:max_seq_len].copy())
+
+    def vector_by_id(
+        self, beatmap_id: int, max_seq_len: int | None = None
+    ) -> torch.Tensor | None:
+        pos = self.position_of(beatmap_id)
+        return None if pos is None else self.vector(pos, max_seq_len)
+
+
 class LengthBucketBatchSampler(Sampler[list[int]]):
     def __init__(
         self,
@@ -192,6 +326,9 @@ class LengthBucketBatchSampler(Sampler[list[int]]):
         self.seed = seed
         self.shuffle = shuffle
         self.epoch = 0
+
+    def set_epoch(self, epoch: int) -> None:
+        self.epoch = epoch
 
     def __len__(self) -> int:
         return len(self.batches)
@@ -269,19 +406,28 @@ class MapDataset(Dataset):
         positions: np.ndarray,
         max_seq_len: int,
         augment: bool = False,
+        obj_strains: ObjectStrainStore | None = None,
     ):
         self.store = store
         self.mode = MODES[store.mode]
         self.positions = positions
         self.max_seq_len = max_seq_len
         self.augment = augment
+        self.obj_strains = obj_strains
 
     def __len__(self) -> int:
         return len(self.positions)
 
-    def __getitem__(self, index: int) -> tuple[torch.Tensor, int]:
-        vector = self.store.vector(int(self.positions[index]), self.max_seq_len)
-        return (self.mode.augment(vector) if self.augment else vector), index
+    def __getitem__(self, index: int):
+        pos = int(self.positions[index])
+        vector = self.store.vector(pos, self.max_seq_len)
+        if self.augment:
+            vector = self.mode.augment(vector)
+        if self.obj_strains is None:
+            return vector, index
+        bid = int(self.store.beatmap_ids[pos])
+        obj = self.obj_strains.vector_by_id(bid, self.max_seq_len)
+        return vector, index, obj
 
     def lengths(self) -> np.ndarray:
         return np.minimum(self.store.lengths[self.positions], self.max_seq_len)

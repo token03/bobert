@@ -1,9 +1,11 @@
 import itertools
 from functools import lru_cache
+from typing import cast
 
 import torch
 import torch.nn.functional as F
 from torch import nn
+from torch.nn.attention.varlen import varlen_attn
 from torch.utils.checkpoint import checkpoint
 
 from .modes import Mode
@@ -49,15 +51,6 @@ class MultiHeadAttentionWithRoPE(nn.Module):
         self.wqkv = nn.Linear(d_model, d_model * 3, bias=False)
         self.wo = nn.Linear(d_model, d_model, bias=False)
 
-        if use_flash:
-            from flash_attn import flash_attn_varlen_func
-            from flash_attn.layers.rotary import (
-                apply_rotary_emb as flash_apply_rotary_emb,
-            )
-
-            self.flash_attn = flash_attn_varlen_func
-            self.flash_rope = flash_apply_rotary_emb
-
     def forward(
         self,
         x: torch.Tensor,
@@ -65,7 +58,6 @@ class MultiHeadAttentionWithRoPE(nn.Module):
         cu_seqlens: torch.Tensor,
         max_seqlen: int,
         rotary_freqs: tuple[torch.Tensor, torch.Tensor],
-        packed_rotary: bool = False,
     ) -> torch.Tensor:
         total_tokens, _ = x.shape
 
@@ -73,26 +65,8 @@ class MultiHeadAttentionWithRoPE(nn.Module):
         q, k, v = qkv.unbind(dim=1)
         cos, sin = rotary_freqs
 
-        if not self.use_flash or packed_rotary:
-            q = (q * cos + rotate_half(q) * sin).to(q.dtype)
-            k = (k * cos + rotate_half(k) * sin).to(k.dtype)
-        else:
-            q = self.flash_rope(
-                q,
-                cos,
-                sin,
-                interleaved=True,
-                cu_seqlens=cu_seqlens,
-                max_seqlen=max_seqlen,
-            )
-            k = self.flash_rope(
-                k,
-                cos,
-                sin,
-                interleaved=True,
-                cu_seqlens=cu_seqlens,
-                max_seqlen=max_seqlen,
-            )
+        q = (q * cos + rotate_half(q) * sin).to(q.dtype)
+        k = (k * cos + rotate_half(k) * sin).to(k.dtype)
 
         if self.use_flash:
             window_size = (
@@ -101,17 +75,18 @@ class MultiHeadAttentionWithRoPE(nn.Module):
                 else (self.local_window_size, self.local_window_size)
             )
 
-            out = self.flash_attn(
-                q,
-                k,
-                v,
-                cu_seqlens,
-                cu_seqlens,
-                max_seqlen,
-                max_seqlen,
-                dropout_p=0.0,
-                causal=False,
-                window_size=window_size,
+            out = cast(
+                torch.Tensor,
+                varlen_attn(
+                    q,
+                    k,
+                    v,
+                    cu_seqlens,
+                    cu_seqlens,
+                    max_seqlen,
+                    max_seqlen,
+                    window_size=window_size,
+                ),
             )
         else:
             out = self._forward_torch(q, k, v, cu_seqlens)
@@ -256,14 +231,12 @@ class EncoderLayer(nn.Module):
         rotary_freqs: tuple[torch.Tensor, torch.Tensor],
         cu_seqlens: torch.Tensor,
         max_seqlen: int,
-        packed_rotary: bool = False,
     ) -> torch.Tensor:
         attended = self.self_attn(
             self.norm1(x),
             cu_seqlens=cu_seqlens,
             max_seqlen=max_seqlen,
             rotary_freqs=rotary_freqs,
-            packed_rotary=packed_rotary,
         )
         x = x + self.dropout(attended)
         if self.training and self.activation_checkpointing:
@@ -359,6 +332,59 @@ class FeatureTokenizer(nn.Module):
             (numeric_tokens.flatten(-2), categorical_tokens.flatten(-2)), dim=-1
         )
         return self.norm(self.out(features))
+
+
+class MaskedDepthwiseConv1d(nn.Module):
+    def __init__(self, d_model: int, kernel_size: int):
+        super().__init__()
+        assert kernel_size >= 3 and kernel_size % 2 == 1
+        self.kernel_size = kernel_size
+        self.radius = kernel_size // 2
+        self.weight = nn.Parameter(torch.zeros(kernel_size, d_model))
+        with torch.no_grad():
+            nn.init.normal_(self.weight, std=0.02)
+            self.weight[self.radius].zero_()
+        self.norm = RMSNorm(d_model)
+        self.gate = nn.Parameter(torch.full((d_model,), 0.1))
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        cu_seqlens: torch.Tensor,
+        event_positions: torch.Tensor,
+    ) -> torch.Tensor:
+        n = x.shape[0]
+        if n <= 1:
+            return x
+        seq_ids = torch.bucketize(
+            torch.arange(n, device=x.device), cu_seqlens[1:], right=True
+        )
+        h = self.norm(x)
+        acc = torch.zeros_like(h)
+        w = self.weight.to(h.dtype)
+        for idx, offset in enumerate(range(-self.radius, self.radius + 1)):
+            if offset == 0:
+                acc = acc + h * w[idx]
+                continue
+            if offset < 0:
+                shift = -offset
+                if shift >= n:
+                    continue
+                valid = (seq_ids[shift:] == seq_ids[:-shift]) & (
+                    event_positions[shift:] - event_positions[:-shift] == shift
+                )
+                contrib = h[:-shift] * (w[idx] * valid[:, None].to(h.dtype))
+                acc = torch.cat((acc[:shift], acc[shift:] + contrib), dim=0)
+            else:
+                shift = offset
+                if shift >= n:
+                    continue
+                valid = (seq_ids[:-shift] == seq_ids[shift:]) & (
+                    event_positions[shift:] - event_positions[:-shift] == shift
+                )
+                contrib = h[shift:] * (w[idx] * valid[:, None].to(h.dtype))
+                acc = torch.cat((acc[:-shift] + contrib, acc[-shift:]), dim=0)
+        return x + acc * self.gate.to(x.dtype)
 
 
 class MaskedLMHead(nn.Module):

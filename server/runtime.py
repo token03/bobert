@@ -340,7 +340,7 @@ class Catalog:
         strains = (
             pl.scan_parquet(STRAINS_PATH)
             .select("beatmap_id", "actual_stars")
-            .filter(pl.col("actual_stars").is_not_null())
+            .filter(pl.col("actual_stars").is_finite())
             .sort("beatmap_id")
             .collect()
         )

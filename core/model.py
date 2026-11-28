@@ -2,7 +2,7 @@ import json
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Self, cast
 
 import numpy as np
 import torch
@@ -14,6 +14,7 @@ from .artifacts import CONFIG_FILE, MODEL_FILE, read_config, replace_atomically
 from .components import (
     EncoderLayer,
     FeatureTokenizer,
+    MaskedDepthwiseConv1d,
     MaskedLMHead,
     RMSNorm,
 )
@@ -45,6 +46,7 @@ def configure_inductor() -> None:
     inductor.max_autotune_prune_choices_based_on_shared_mem = True
     inductor.autotune_num_choices_displayed = 0
     inductor.online_softmax = False
+    inductor.triton.mix_order_reduction = False
 
 
 @dataclass(frozen=True)
@@ -61,6 +63,8 @@ class EncoderConfig:
     max_seq_len: int
     feature_token_dim: int
     labels: list[str] = field(default_factory=list)
+    local_conv_kernel: int = 0
+    fp32_rope: bool = False
 
 
 class BobertEncoder(nn.Module):
@@ -84,6 +88,11 @@ class BobertEncoder(nn.Module):
         self.max_seq_len = config.max_seq_len
         self.tokenizer = FeatureTokenizer(
             self.mode, config.feature_token_dim, config.d_model
+        )
+        self.local_conv = (
+            MaskedDepthwiseConv1d(config.d_model, config.local_conv_kernel)
+            if config.local_conv_kernel > 0
+            else None
         )
         self.layers = nn.ModuleList(
             [
@@ -114,7 +123,9 @@ class BobertEncoder(nn.Module):
         inverse = 1.0 / 10000 ** (torch.arange(0, head_dim, 2).float() / head_dim)
         angles = torch.arange(config.max_seq_len).float()[:, None] * inverse
         self.register_buffer(
-            "rotary_angles", angles.bfloat16().float(), persistent=False
+            "rotary_angles",
+            angles if config.fp32_rope else angles.bfloat16().float(),
+            persistent=False,
         )
 
     @classmethod
@@ -157,8 +168,9 @@ class BobertEncoder(nn.Module):
 
     def compile_encoder(self, mode: str = "default") -> None:
         configure_inductor()
-        self.tokenizer.compile(mode=mode, dynamic=False)
-        self._encode = torch.compile(self._encode, mode=mode, dynamic=False)
+        torch._dynamo.config.cache_size_limit = 64
+        self._tokenize = torch.compile(self._tokenize, mode=mode)
+        self._encode = torch.compile(self._encode, mode=mode)
 
     def _rotary_freqs(
         self,
@@ -168,14 +180,39 @@ class BobertEncoder(nn.Module):
         rotary_indices: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         angles = self.rotary_angles[: positions.shape[0]]
-        if self.use_flash and rotary_indices is None:
-            return angles.cos(), angles.sin()
         if rotary_indices is None:
             tokens = torch.arange(packed_output.shape[0], device=packed_output.device)
             sequences = torch.bucketize(tokens, cu_seqlens[1:], right=True)
             rotary_indices = tokens - cu_seqlens[sequences]
         token_angles = angles[rotary_indices].repeat_interleave(2, -1).unsqueeze(1)
         return token_angles.cos(), token_angles.sin()
+
+    def _event_positions(
+        self,
+        n_tokens: int,
+        cu_seqlens: torch.Tensor,
+        rotary_indices: torch.Tensor | None,
+        device: torch.device,
+    ) -> torch.Tensor:
+        if rotary_indices is not None:
+            return rotary_indices
+        indices = torch.arange(n_tokens, device=device)
+        starts = cu_seqlens[torch.bucketize(indices, cu_seqlens[1:], right=True)]
+        return indices - starts
+
+    def _tokenize(
+        self,
+        packed_vectors: torch.Tensor,
+        cu_seqlens: torch.Tensor,
+        rotary_indices: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        tokens = self.tokenizer(packed_vectors)
+        if self.local_conv is not None:
+            ev_pos = self._event_positions(
+                packed_vectors.shape[0], cu_seqlens, rotary_indices, packed_vectors.device
+            )
+            tokens = self.local_conv(tokens, cu_seqlens, ev_pos)
+        return tokens
 
     def _encode(
         self,
@@ -197,7 +234,6 @@ class BobertEncoder(nn.Module):
                 rotary_freqs=rotary_freqs,
                 cu_seqlens=cu_seqlens,
                 max_seqlen=positions.shape[0],
-                packed_rotary=rotary_indices is not None,
             )
             if i in self.global_attention_layers:
                 normalized = self.final_norm(packed_output)
@@ -266,7 +302,7 @@ class BobertEncoder(nn.Module):
             device_type, dtype=torch.bfloat16, enabled=device_type == "cuda"
         ):
             tokens = self._encode(
-                self.tokenizer(packed_vectors),
+                self._tokenize(packed_vectors, cu_seqlens),
                 cu_seqlens,
                 positions,
                 global_embeddings,
@@ -313,7 +349,18 @@ class BobertEncoder(nn.Module):
 
 
 class BobertForPretraining(nn.Module):
-    def __init__(self, bert: BobertEncoder, section_contrast_weight: float = 0.02):
+    def __init__(
+        self,
+        bert: BobertEncoder,
+        section_contrast_weight: float = 0.02,
+        strain_weight: float = 1.0,
+        crop_contrast_weight: float = 0.0,
+        crop_projector: bool = True,
+        obj_strain_weight: float = 0.0,
+        obj_strain_dim: int = 9,
+        tok_turn_weight: float = 0.0,
+        tok_turn_dim: int = 5,
+    ):
         super().__init__()
         if bert.n_heads % 2:
             raise ValueError("Pretraining requires even attention heads")
@@ -321,6 +368,10 @@ class BobertForPretraining(nn.Module):
             raise ValueError("Section contrast weight must be nonnegative")
         self.bert = bert
         self.section_contrast_weight = section_contrast_weight
+        self.strain_weight = strain_weight
+        self.crop_contrast_weight = crop_contrast_weight
+        self.obj_strain_weight = obj_strain_weight
+        self.tok_turn_weight = tok_turn_weight
         width = bert.d_model // 2
         self.decoder_projection = nn.Linear(bert.d_model, width, bias=False)
         self.decoder_mask = nn.Parameter(torch.randn(1, width) * 0.02)
@@ -341,7 +392,43 @@ class BobertForPretraining(nn.Module):
         )
         self.decoder_norm = RMSNorm(width)
         self.mlm_head = MaskedLMHead(bert.mode, width)
-        self.strain_head = nn.Linear(bert.d_model, len(bert.mode.strains))
+        self.strain_head = (
+            nn.Linear(bert.d_model, len(bert.mode.strains)) if strain_weight > 0 else None
+        )
+        self.crop_proj = (
+            nn.Sequential(
+                nn.Linear(bert.d_model, bert.d_model, bias=False),
+                RMSNorm(bert.d_model),
+                nn.GELU(),
+                nn.Linear(bert.d_model, 256, bias=False),
+            )
+            if crop_contrast_weight > 0 and crop_projector
+            else None
+        )
+        self.obj_strain_head = (
+            nn.Linear(bert.d_model, obj_strain_dim) if obj_strain_weight > 0 else None
+        )
+        self.tok_turn_head = (
+            nn.Linear(bert.d_model, tok_turn_dim) if tok_turn_weight > 0 else None
+        )
+
+    def _contrast_loss(
+        self,
+        a: torch.Tensor,
+        b: torch.Tensor,
+        contrast_groups: torch.Tensor,
+        tau: float = 0.1,
+    ) -> torch.Tensor:
+        a = F.normalize(a.float() - a.float().mean(0).detach(), dim=-1)
+        b = F.normalize(b.float() - b.float().mean(0).detach(), dim=-1)
+        logits = (a @ b.T) / tau
+        related = (contrast_groups[:, None] == contrast_groups[None]).any(-1)
+        related &= ~torch.eye(len(a), dtype=torch.bool, device=a.device)
+        logits = logits.masked_fill(related, float("-inf"))
+        labels = torch.arange(len(a), device=a.device)
+        return (
+            F.cross_entropy(logits, labels) + F.cross_entropy(logits.T, labels)
+        ) * 0.5
 
     def forward_packed(
         self,
@@ -353,11 +440,16 @@ class BobertForPretraining(nn.Module):
         visible_positions: torch.Tensor,
         visible_cu_seqlens: torch.Tensor,
         contrast_groups: torch.Tensor,
+        crop_vectors: torch.Tensor | None = None,
+        crop_cu_seqlens: torch.Tensor | None = None,
+        crop_positions: torch.Tensor | None = None,
     ):
         global_embeddings: list[torch.Tensor] = []
         sections: list[torch.Tensor] = []
         encoded = self.bert._encode(
-            self.bert.tokenizer(packed_vectors[visible_idx]),
+            self.bert._tokenize(
+                packed_vectors[visible_idx], visible_cu_seqlens, visible_positions
+            ),
             visible_cu_seqlens,
             positions,
             global_embeddings=global_embeddings,
@@ -377,18 +469,42 @@ class BobertForPretraining(nn.Module):
                 max_seqlen=positions.shape[0],
             )
         first, second = torch.stack(sections).mean(0).unbind(0)
-        first = F.normalize(first - first.mean(0).detach(), dim=-1)
-        second = F.normalize(second - second.mean(0).detach(), dim=-1)
-        logits = (first @ second.T).float() / 0.1
-        related = (contrast_groups[:, None] == contrast_groups[None]).any(-1)
-        related &= ~torch.eye(len(first), dtype=torch.bool, device=first.device)
-        logits = logits.masked_fill(related, float("-inf"))
-        labels = torch.arange(len(first), device=first.device)
-        contrast = (
-            F.cross_entropy(logits, labels) + F.cross_entropy(logits.T, labels)
-        ) * 0.5
-        return {
+        contrast = self._contrast_loss(first, second, contrast_groups, tau=0.1)
+        pooled = torch.stack(global_embeddings).mean(0)
+
+        crop_contrast = torch.zeros((), device=pooled.device, dtype=torch.float32)
+        if self.crop_contrast_weight > 0 and crop_vectors is not None:
+            assert crop_cu_seqlens is not None and crop_positions is not None
+            crop_globals: list[torch.Tensor] = []
+            self.bert._encode(
+                self.bert._tokenize(crop_vectors, crop_cu_seqlens),
+                crop_cu_seqlens,
+                crop_positions,
+                global_embeddings=crop_globals,
+            )
+            crop_pooled = torch.stack(crop_globals).mean(0)
+            if self.crop_proj is not None:
+                proj_dtype = cast(nn.Linear, self.crop_proj[0]).weight.dtype
+                z_full = self.crop_proj(pooled.to(proj_dtype))
+                z_crop = self.crop_proj(crop_pooled.to(proj_dtype))
+            else:
+                z_full = pooled
+                z_crop = crop_pooled
+            crop_contrast = self._contrast_loss(z_full, z_crop, contrast_groups, tau=0.1)
+
+        out: dict[str, Any] = {
             "mlm": self.mlm_head(self.decoder_norm(full[masked_idx])),
-            "strain": self.strain_head(torch.stack(global_embeddings).mean(0)),
             "contrast": contrast,
-        }, packed_vectors[masked_idx]
+            "crop_contrast": crop_contrast,
+        }
+        if self.strain_head is not None:
+            out["strain"] = self.strain_head(pooled)
+        if self.obj_strain_head is not None:
+            out["obj_strain"] = self.obj_strain_head(
+                encoded.to(self.obj_strain_head.weight.dtype)
+            )
+        if self.tok_turn_head is not None:
+            out["tok_turn"] = self.tok_turn_head(
+                encoded.to(self.tok_turn_head.weight.dtype)
+            )
+        return out, packed_vectors[masked_idx]

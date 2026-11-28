@@ -116,6 +116,14 @@ def init_pruned_student(
     )
     student_tokenizer.out.weight.copy_(teacher_tokenizer.out.weight[keep_dims])
     student_tokenizer.norm.weight.copy_(teacher_tokenizer.norm.weight[keep_dims])
+    if (
+        student.local_conv is not None
+        and teacher.local_conv is not None
+        and student.local_conv.kernel_size == teacher.local_conv.kernel_size
+    ):
+        student.local_conv.weight.copy_(teacher.local_conv.weight[:, keep_dims])
+        student.local_conv.norm.weight.copy_(teacher.local_conv.norm.weight[keep_dims])
+        student.local_conv.gate.copy_(teacher.local_conv.gate[keep_dims])
 
     student_feedforward = _layers(student)[0].ffn.w2.in_features
     teacher_layers = _layers(teacher)

@@ -1,5 +1,5 @@
 import argparse
-from typing import cast
+from typing import Any, cast
 
 import torch
 from omegaconf import DictConfig, OmegaConf
@@ -53,7 +53,9 @@ def main() -> int:
     teacher = BobertEncoder.from_pretrained(source.directory, DEVICE)
     student = BobertEncoder(
         EncoderConfig(
-            mode=args.mode, max_seq_len=config.data.max_seq_len, **config.model
+            mode=args.mode,
+            max_seq_len=config.data.max_seq_len,
+            **cast(dict[str, Any], OmegaConf.to_container(config.model, resolve=True)),
         ),
         use_flash=True,
     )

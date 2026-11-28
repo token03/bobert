@@ -158,12 +158,27 @@ class Play(BaseModel):
     pp: float | None
     accuracy: float
     rank: str
+    stars: float | None = None
     mods: list[str]
     ended_at: str
 
 
 class PlaysResponse(BaseModel):
     plays: list[Play]
+
+
+class FavouriteBeatmap(BaseModel):
+    beatmap_id: int
+    stars: float | None = None
+
+
+class FavouriteBeatmapset(BaseModel):
+    beatmapset_id: int
+    beatmaps: list[FavouriteBeatmap]
+
+
+class FavouritesResponse(BaseModel):
+    beatmapsets: list[FavouriteBeatmapset]
 
 
 class GroupPlay(BaseModel):
@@ -541,6 +556,23 @@ async def top_plays(
             ) from exc
         raise
     return {"plays": plays}
+
+
+@app.get("/api/users/{user_id}/favourites", response_model=FavouritesResponse)
+async def user_favourites(
+    user_id: Annotated[int, Path(gt=0)],
+    mode: ModeName = "std",
+    limit: Annotated[int, Query(ge=1, le=MAX_PLAYS)] = MAX_PLAYS,
+) -> dict[str, Any]:
+    try:
+        beatmapsets = await get_osu().favourites(user_id, MODES[mode].label, limit)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 404:
+            raise HTTPException(
+                status_code=404, detail=f"user {user_id} not found"
+            ) from exc
+        raise
+    return {"beatmapsets": beatmapsets}
 
 
 @app.post("/api/beatmaps/groups", response_model=GroupResponse)

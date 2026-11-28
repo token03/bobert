@@ -146,6 +146,28 @@ class OsuClient:
         )
         return [parse_play(score) for score in scores]
 
+    async def favourites(
+        self, user_id: int, ruleset: str, limit: int
+    ) -> list[dict[str, Any]]:
+        beatmapsets = await self._get(
+            f"users/{int(user_id)}/beatmapsets/favourite", {"limit": limit}
+        )
+        results = []
+        for beatmapset in beatmapsets:
+            beatmaps = [
+                {
+                    "beatmap_id": beatmap["id"],
+                    "stars": beatmap.get("difficulty_rating"),
+                }
+                for beatmap in beatmapset.get("beatmaps") or []
+                if beatmap.get("mode") == ruleset
+            ]
+            if beatmaps:
+                results.append(
+                    {"beatmapset_id": beatmapset["id"], "beatmaps": beatmaps}
+                )
+        return results
+
     async def player(self, username: str) -> dict[str, Any]:
         user = await self._get(f"users/@{username}", {})
         return {**parse_player(user), "playmode": user["playmode"]}
@@ -229,6 +251,7 @@ def parse_play(score: dict[str, Any]) -> dict[str, Any]:
         "pp": score.get("pp"),
         "accuracy": score["accuracy"],
         "rank": score["rank"],
+        "stars": (score.get("beatmap") or {}).get("difficulty_rating"),
         "mods": [
             mod["acronym"] for mod in score.get("mods", []) if mod["acronym"] != "CL"
         ],
