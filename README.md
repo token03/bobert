@@ -13,24 +13,24 @@ Each hit object is tokenized by per-ruleset feature groups ([FT-Transformer](htt
 
 ![BoBERT architecture](docs/assets/architecture.png)
 
-| | v16 | v16-mini (served) |
+| | v17 | v17-mini (served) |
 | --- | --- | --- |
-| Parameters | 29.3M (std), 16M (taiko, mania), 7.2M (catch) | 4.7M |
-| Layers / width | 9 / 512 (std), 384 (taiko, mania), 256 (catch) | 6 / 256 |
-| Global attention | Layers 3, 6, 9 | Layers 3, 6 |
+| Parameters | 38.9M (std), 16M (taiko, mania), 7.2M (catch) | 4.7M |
+| Layers / width | 12 / 512 (std), 9 / 384 (taiko, mania), 9 / 256 (catch) | 6 / 256 |
+| Global attention | Layers 3, 6, 9, 12 (std), 3, 6, 9 (others) | Layers 3, 6 |
 | Max sequence length | 4,096 hit objects | 4,096 hit objects |
 
 | Ruleset | Pretraining maps | Indexed maps |
 | --- | ---: | ---: |
-| osu!standard | 692k | 746k |
+| osu!standard | 598k | 746k |
 | osu!taiko | 78k | 96k |
 | osu!catch | 20k | 25k |
 | osu!mania | 278k | 315k |
 
-- **Pretraining**: Joint masked span reconstruction (30% masked), difficulty regression ([parsecore](https://github.com/Apart-Studio/parsecore) strains for `std`, SR for other modes), and self-contrastive alignment across interleaved 8-token halves.
+- **Pretraining**: Joint masked span reconstruction (30% masked), local depthwise convolution, crop contrast, per-object difficulty ([parsecore](https://github.com/Apart-Studio/parsecore) strains) and per-token turn harmonics for `std`, and self-contrastive alignment across interleaved 8-token halves.
 - **Adaptation**: Contrastive linear adapter trained on co-occurring pairs from osu!collector and osu!stats collections (plus optional mined pairs).
-- **Distillation**: `v16-mini` is structured-pruned from `v16` and distilled against its hidden states and top-256 PCA adapted vectors.
-- **Retrieval**: 4-bit quantized vectors with CSLS hubness reduction (`sim(q, x) - 0.3 * mean_k500(x)`).
+- **Distillation**: `v17-mini` is structured-pruned from `v17` and distilled against its hidden states and Haar-rotated top-256 PCA adapted vectors.
+- **Retrieval**: 8-bit quantized vectors with CSLS hubness reduction (`sim(q, x) - 0.3 * mean_k500(x)`).
 
 ## Limitations
 
@@ -45,8 +45,8 @@ Each hit object is tokenized by per-ruleset feature groups ([FT-Transformer](htt
 Download a release from [Hugging Face](https://huggingface.co/token03/bobert):
 
 ```sh
-uvx --from huggingface_hub hf download token03/bobert --revision v16 --local-dir runs/v16
-mv runs/v16/data/* data/ && ln -sfn v16 runs/current
+uvx --from huggingface_hub hf download token03/bobert --revision v17-mini --local-dir runs/v17-mini
+mv runs/v17-mini/data/* data/ && ln -sfn v17-mini runs/current
 ```
 
 Copy [`.env.example`](.env.example) to `.env`, run `bun install` in `web/`, and start the stack:

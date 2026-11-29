@@ -16,11 +16,10 @@ from .artifacts import RunArtifacts, replace_atomically
 from .dataset import Collate, FeatureStore, MapDataset, Packed, map_loader
 from .model import BobertEncoder
 
-QuantDType = Literal["bf16", "int4"]
+QuantDType = Literal["bf16", "int8"]
 DTYPES: tuple[QuantDType, ...] = get_args(QuantDType)
 METADATA_KEY = b"bobert"
-CLIP_SIGMA = 2.47
-INT4_MAX = 7
+INT8_MAX = 127
 MIN_STEP = np.float16(1e-4)
 DENSITY_NEIGHBORS = 500
 DENSITY_WEIGHT = 0.3
@@ -44,11 +43,7 @@ class IndexFormat:
 
     @property
     def quantized(self) -> bool:
-        return self.dtype == "int4"
-
-    @property
-    def storage_width(self) -> int:
-        return self.dim // 2 if self.quantized else self.dim
+        return self.dtype == "int8"
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,17 +74,16 @@ def pack_embeddings(vectors: np.ndarray, fmt: IndexFormat) -> PackedEmbeddings:
     values = np.ascontiguousarray(vectors, dtype=np.float32)
     if not fmt.quantized:
         return PackedEmbeddings(to_bfloat16(values), None, fmt)
-    bound = CLIP_SIGMA * np.sqrt(np.mean(values * values, axis=1, keepdims=True))
-    step = np.maximum((bound / INT4_MAX).astype(np.float16), MIN_STEP)
-    inverse_step = 1.0 / step.astype(np.float32)
-    quantized = np.clip(np.rint(values * inverse_step), -INT4_MAX, INT4_MAX).astype(
-        np.int8
-    )
+    max_abs = np.max(np.abs(values), axis=1, keepdims=True)
+    step = np.maximum((max_abs / INT8_MAX).astype(np.float16), MIN_STEP)
+    quantized = np.clip(
+        np.rint(values / step.astype(np.float32)), -INT8_MAX, INT8_MAX
+    ).astype(np.int8)
     norms = np.linalg.norm(quantized.astype(np.float32), axis=1)
     scales = np.divide(1.0, norms, out=np.zeros_like(norms), where=norms > 0)
-    nibbles = (quantized + 8).astype(np.uint8)
-    data = np.ascontiguousarray(nibbles[:, 0::2] | (nibbles[:, 1::2] << 4))
-    return PackedEmbeddings(data, scales.astype(np.float16), fmt)
+    return PackedEmbeddings(
+        np.ascontiguousarray(quantized), scales.astype(np.float16), fmt
+    )
 
 
 def unpack_embeddings(
@@ -98,9 +92,7 @@ def unpack_embeddings(
     data = packed.data[rows]
     if packed.scales is None:
         return from_bfloat16(data)
-    nibbles = np.stack((data & 0x0F, data >> 4), axis=-1)
-    values = nibbles.reshape(len(data), packed.format.dim).astype(np.int8) - 8
-    return values.astype(np.float32) * packed.scales[rows].astype(np.float32)[:, None]
+    return data.astype(np.float32) * packed.scales[rows].astype(np.float32)[:, None]
 
 
 def _bf16_scorer(query: np.ndarray, chunk_size: int, dim: int) -> ChunkScorer:
@@ -114,32 +106,21 @@ def _bf16_scorer(query: np.ndarray, chunk_size: int, dim: int) -> ChunkScorer:
     return score
 
 
-def _int4_scorer(query: np.ndarray, chunk_size: int, dim: int) -> ChunkScorer:
-    low_query = np.ascontiguousarray(query[0::2])
-    high_query = np.ascontiguousarray(query[1::2])
-    bias = -8.0 * float(query.sum())
-    wide = np.empty((chunk_size, dim // 2), dtype=np.float32)
-    nibbles = np.empty((chunk_size, dim // 2), dtype=np.uint8)
-    partial = np.empty(chunk_size, dtype=np.float32)
+def _int8_scorer(query: np.ndarray, chunk_size: int, dim: int) -> ChunkScorer:
+    query = np.ascontiguousarray(query)
+    wide = np.empty((chunk_size, dim), dtype=np.float32)
 
     def score(block: np.ndarray, scales: np.ndarray | None, out: np.ndarray) -> None:
-        size = len(block)
-        values, halves, high = wide[:size], nibbles[:size], partial[:size]
-        np.bitwise_and(block, 0x0F, out=halves)
-        np.copyto(values, halves)
-        np.matmul(values, low_query, out=out)
-        np.right_shift(block, 4, out=halves)
-        np.copyto(values, halves)
-        np.matmul(values, high_query, out=high)
-        out += high
-        out += bias
+        values = wide[: len(block)]
+        np.copyto(values, block)
+        np.matmul(values, query, out=out)
         out *= scales
 
     return score
 
 
 class Scorer:
-    def __init__(self, workers: int = 2, chunk_size: int = 2048):
+    def __init__(self, workers: int = 2, chunk_size: int = 1024):
         self.workers = workers
         self.chunk_size = chunk_size
         self.pool = ThreadPoolExecutor(workers)
@@ -153,7 +134,7 @@ class Scorer:
         query = np.asarray(query, dtype=np.float32)
         count = len(packed) if rows is None else len(rows)
         scores = np.empty(count, dtype=np.float32)
-        make_scorer = _int4_scorer if packed.format.quantized else _bf16_scorer
+        make_scorer = _int8_scorer if packed.format.quantized else _bf16_scorer
         chunk_size = self.chunk_size
 
         def score_range(start: int, stop: int) -> None:
@@ -220,7 +201,7 @@ def read_index(artifacts: RunArtifacts) -> Index:
     data = table["embedding"].combine_chunks().flatten().to_numpy()
     scales = table["scale"].to_numpy().astype(np.float16) if fmt.quantized else None
     densities = table["density"].to_numpy()
-    packed = PackedEmbeddings(data.reshape(len(ids), fmt.storage_width), scales, fmt)
+    packed = PackedEmbeddings(data.reshape(len(ids), fmt.dim), scales, fmt)
     return Index(ids, packed, densities)
 
 
@@ -233,7 +214,7 @@ def write_index(
     columns = {
         "beatmap_id": pa.array(ids, type=pa.int64()),
         "embedding": pa.FixedSizeListArray.from_arrays(
-            pa.array(packed.data.reshape(-1)), packed.format.storage_width
+            pa.array(packed.data.reshape(-1)), packed.format.dim
         ),
         "density": pa.array(densities, type=pa.float32()),
     }

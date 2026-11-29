@@ -37,9 +37,9 @@ update ─→ features + strains ─→ pretrain ─→ adapt ─→ distill ─
 ## Releases
 
 ```sh
-uv run update v16-mini
-uv run publish v16-mini --tag v16-mini-2026-11-25
-uv run deploy -v v16-mini-2026-11-25
+uv run update v17-mini
+uv run publish v17-mini --tag v17-mini
+uv run deploy -v v17-mini
 ```
 
 ## Credentials

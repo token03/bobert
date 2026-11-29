@@ -7,7 +7,6 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from omegaconf import DictConfig
-from scipy.linalg import hadamard
 from torch import nn
 from torch.optim.lr_scheduler import CosineAnnealingLR
 
@@ -18,9 +17,10 @@ from .common import DEVICE, CsvLog, Trainer, with_warmup
 from .pruning import calibrate_importance, init_pruned_student
 
 
-def hadamard_rotation(dim: int, seed: int) -> np.ndarray:
-    signs = np.random.default_rng(seed).choice([-1.0, 1.0], size=dim)
-    return (signs[:, None] * hadamard(dim) / np.sqrt(dim)).astype(np.float32)
+def orthogonal_rotation(dim: int, seed: int) -> np.ndarray:
+    gaussian = np.random.default_rng(seed).standard_normal((dim, dim))
+    q, r = np.linalg.qr(gaussian)
+    return (q * np.sign(np.diag(r))).astype(np.float32)
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,7 +40,7 @@ def fit_spectral_basis(
     centered = vectors - mean
     eigenvalues, eigenvectors = np.linalg.eigh(centered.T @ centered)
     order = np.argsort(eigenvalues)[::-1][:dim]
-    components = eigenvectors[:, order] @ hadamard_rotation(dim, rotation_seed)
+    components = eigenvectors[:, order] @ orthogonal_rotation(dim, rotation_seed)
     return SpectralBasis(
         torch.from_numpy(mean.astype(np.float32)).to(DEVICE),
         torch.from_numpy(components.astype(np.float32)).to(DEVICE),

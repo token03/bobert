@@ -23,7 +23,7 @@ def main() -> int:
     parser.add_argument("target", help="New student run under runs/")
     parser.add_argument("--mode", choices=tuple(MODES), default="std")
     parser.add_argument("--config", default=str(PROJECT_ROOT / "configs/distill.yaml"))
-    parser.add_argument("--dtype", choices=DTYPES, default="int4")
+    parser.add_argument("--dtype", choices=DTYPES, default="int8")
     parser.add_argument("--embed", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument(
         "--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE"

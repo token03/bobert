@@ -487,19 +487,21 @@ def _slider_path(x: int, y: int, curve: list[str], validate: bool) -> SliderPath
     valid = bool(curve[0])
     anchors = 0
     hard_anchors = 0
-    previous: tuple[int, int] | None = None
+    previous: Point | None = None
     previous_was_hard = False
     for token in curve[1:]:
         try:
             coordinates = token.split(":", 2)
-            point = (int(coordinates[0]), int(coordinates[1]))
+            point = (float(coordinates[0]), float(coordinates[1]))
         except (ValueError, IndexError):
             valid = False
             continue
-        if validate and max(abs(point[0]), abs(point[1])) > MAX_COORDINATE:
+        if not (math.isfinite(point[0]) and math.isfinite(point[1])) or (
+            validate and max(abs(point[0]), abs(point[1])) > MAX_COORDINATE
+        ):
             valid = False
             continue
-        points.append((float(point[0]), float(point[1])))
+        points.append(point)
         if point == previous:
             if not previous_was_hard:
                 hard_anchors += 1
@@ -633,12 +635,12 @@ class BeatmapParser:
     def hit_object(self, line: str) -> None:
         parts = line.split(",", 8)
         try:
-            x = int(parts[0])
-            y = int(parts[1])
-            time = int(parts[2])
+            x = int(round(float(parts[0])))
+            y = int(round(float(parts[1])))
+            time = int(round(float(parts[2])))
             flags = int(parts[3])
             hit_sound = int(parts[4])
-        except (ValueError, IndexError):
+        except (ValueError, IndexError, OverflowError):
             self.count_lines(None)
             return
         object_type = _object_type(flags, self.mode)

@@ -14,7 +14,7 @@ Hit-object sequence encoders and retrieval indices for osu! modes. Each mode has
 |---|---:|---:|---:|
 $rows
 
-`<mode>/embeddings/` holds append-only bfloat16 shards; a later shard replaces earlier rows of the same beatmap. Each shard records the checksum of the model that embedded it. `densities.parquet` holds the retrieval density of every indexed map, and `search.bin` the client search catalog. Metadata catalogs are in `data/`.
+`<mode>/embeddings.parquet` holds the beatmap embeddings and CSLS densities, and `search.bin` holds the client search catalog. Metadata catalogs are in `data/`.
 
 Export workspace: `$commit`.
 
