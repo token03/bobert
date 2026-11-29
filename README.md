@@ -2,45 +2,37 @@
 
 **Bidirectional osu! Beatmap Encoder Representations from Transformers**
 
-BoBERT learns dense representations of osu! beatmaps from their hit-object sequences across all four rulesets (`std`, `taiko`, `catch`, `mania`). Spatial patterns, rhythm, and object geometry are encoded into fixed-size embeddings. 
-While recommendation and similarity search motivated the project, the pretrained embeddings can be adapted to a wider range of representation-learning tasks, including classification, clustering, and attribute prediction.
+[Try the search tool](https://bobert-web.pages.dev/) · [Model weights](https://huggingface.co/token03/bobert)
 
-**[Try the search tool](https://bobert-web.pages.dev/)**
+BoBERT turns osu! beatmap hit objects into fixed-size embeddings across all four rulesets (`std`, `taiko`, `catch`, `mania`), capturing patterns, rhythm and map geometry. The model was primarily developed for similarity search and recommendation, but can be applied to other tasks such as classification, clustering and tagging.
 
 ## Architecture
 
-Each hit object is tokenized by per-ruleset feature groups ([FT-Transformer](https://arxiv.org/abs/2106.11959)) and fed through a pre-norm bidirectional Transformer ([ModernBERT](https://arxiv.org/abs/2412.13663)-style) with ±128 local attention and global attention every 3rd layer. Global-layer outputs are mean-pooled and passed through a learned linear adapter.
+Each hit object is tokenized using an [FT-Transformer](https://arxiv.org/abs/2106.11959)-style feature tokenizer and passed through a bidirectional Transformer ([ModernBERT](https://arxiv.org/abs/2412.13663)-style) with alternating local and global attention. Outputs from the global layers are mean-pooled and passed through a linear adapter to produce a single beatmap embedding.
 
-![BoBERT architecture](docs/assets/architecture.png)
+<picture>
+  <source srcset="docs/assets/architecture.png">
+  <img alt="BoBERT architecture" src="docs/assets/architecture.png">
+<picture>
 
-| | v17 | v17-mini (served) |
-| --- | --- | --- |
-| Parameters | 38.9M (std), 16M (taiko, mania), 7.2M (catch) | 4.7M |
-| Layers / width | 12 / 512 (std), 9 / 384 (taiko, mania), 9 / 256 (catch) | 6 / 256 |
-| Global attention | Layers 3, 6, 9, 12 (std), 3, 6, 9 (others) | Layers 3, 6 |
-| Max sequence length | 4,096 hit objects | 4,096 hit objects |
+| Ruleset | Parameters | Layers / width | Indexed maps |
+| --- | ---: | --- | ---: |
+| osu!standard | 38.9M | 12 / 512 | 746k |
+| osu!taiko | 16.0M | 9 / 384 | 96k |
+| osu!catch | 7.2M | 9 / 256 | 25k |
+| osu!mania | 16.0M | 9 / 384 | 315k |
 
-| Ruleset | Pretraining maps | Indexed maps |
-| --- | ---: | ---: |
-| osu!standard | 598k | 746k |
-| osu!taiko | 78k | 96k |
-| osu!catch | 20k | 25k |
-| osu!mania | 278k | 315k |
-
-- **Pretraining**: Joint masked span reconstruction (30% masked), local depthwise convolution, crop contrast, per-object difficulty ([parsecore](https://github.com/Apart-Studio/parsecore) strains) and per-token turn harmonics for `std`, and self-contrastive alignment across interleaved 8-token halves.
-- **Adaptation**: Contrastive linear adapter trained on co-occurring pairs from osu!collector and osu!stats collections (plus optional mined pairs).
-- **Distillation**: `v17-mini` is structured-pruned from `v17` and distilled against its hidden states and Haar-rotated top-256 PCA adapted vectors.
-- **Retrieval**: 8-bit quantized vectors with CSLS hubness reduction (`sim(q, x) - 0.3 * mean_k500(x)`).
+- **Pretraining**: Masked span reconstruction, contrastive learning across segments of the same map, and difficulty prediction using [parsecore](https://github.com/Apart-Studio/parsecore).
+- **Adaptation**: A linear adapter trained on beatmaps that appear together in osu!collector and osu!stats collections.
+- **Distillation**: `v17-mini` (the served model) is pruned and distilled from `v17` down to 4.7M parameters (6 layers, 256-dim) so it can run fast on CPU.
 
 ## Limitations
 
-- Hit objects only (AR, CS, OD, HP are not inputs).
-- Short maps produce noisier neighbors.
-- Truncated at 4,096 hit objects.
-- 1/3 and 1/4 rhythms separate in embedding space.
-- Models and vector spaces are separate per ruleset.
+- Difficulty settings (AR, CS, OD, HP) are not inputs.
+- Maps longer than 4,096 hit objects are truncated, and very short maps tend to have noisier neighbors.
+- Maps in 1/3 and 1/4 rhythm separate in latent space regardless of true similarity.
 
-## Local setup
+## Usage
 
 Download a release from [Hugging Face](https://huggingface.co/token03/bobert):
 
@@ -49,7 +41,18 @@ uvx --from huggingface_hub hf download token03/bobert --revision v17-mini --loca
 mv runs/v17-mini/data/* data/ && ln -sfn v17-mini runs/current
 ```
 
-Copy [`.env.example`](.env.example) to `.env`, run `bun install` in `web/`, and start the stack:
+Encode a beatmap in Python:
+
+```python
+from pathlib import Path
+import torch
+from core.model import BobertEncoder
+
+model = BobertEncoder.from_pretrained(Path("runs/current/std"), torch.device("cpu"))
+embedding = model.embed_osu_bytes(Path("map.osu").read_bytes())
+```
+
+To run the search API and web UI locally (`uv`, `bun`, `mise`), copy [`.env.example`](.env.example) to `.env`, run `bun install` in `web/`, and start the stack:
 
 ```sh
 mise run dev
@@ -83,9 +86,9 @@ See [`scripts/README.md`](scripts/README.md) for data sync, evaluation, and rele
 ## Acknowledgements
 
 - [MusicBERT](https://arxiv.org/abs/2106.05630), [CM3P](https://github.com/OliBomby/CM3P), [ModernBERT](https://github.com/AnswerDotAI/ModernBERT), [FT-Transformer](https://github.com/yandex-research/rtdl-revisiting-models)
-- [parsecore](https://github.com/Apart-Studio/parsecore) — star ratings and strain targets
-- [osu!collector](https://osucollector.com/) and [osu!stats](https://osustats.ppy.sh/) — collection data
-- [Beatconnect](https://beatconnect.io/) — `.osu` mirror
+- [parsecore](https://github.com/Apart-Studio/parsecore): star ratings and strain targets
+- [osu!collector](https://osucollector.com/) and [osu!stats](https://osustats.ppy.sh/): collection data
+- [Beatconnect](https://beatconnect.io/): `.osu` mirror
 - [osu!](https://osu.ppy.sh/) and its mapping community
 
 ## License

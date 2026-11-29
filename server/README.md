@@ -7,7 +7,7 @@ docker compose up --build api
 curl http://127.0.0.1:8008/health
 ```
 
-`compose.yaml` runs `api` and `bot` from one image; `compose.prod.yaml` adds `cloudflared` and memory limits.
+`compose.yaml` runs `api` and `bot` from one image. `compose.prod.yaml` adds `cloudflared` and memory limits.
 
 ## Files
 

@@ -1,13 +1,3 @@
-# Pipeline
-
-Run from the repository root with `uv run <command>` (`--help` for flags).
-
-```text
-update ─→ features + strains ─→ pretrain ─→ adapt ─→ distill ─→ labels + search ─→ publish ─→ deploy
-                                               ↑
-                          fetch-collections ───┘
-```
-
 ## Commands
 
 | Stage | Command | Purpose |
@@ -29,10 +19,10 @@ update ─→ features + strains ─→ pretrain ─→ adapt ─→ distill ─
 
 ## Data & run layout
 
-- `data/beatmaps/{00-99}/{id}.osu.zst` — raw beatmaps
-- `data/features/{mode}_features.bin` — extracted features (schema in [`core/modes.py`](../core/modes.py); only rebuild with `build-features` when feature definitions change)
-- `runs/<name>/{std,taiko,catch,mania}/` — `config.json`, `model.safetensors`, `embeddings.parquet`, `search.bin`
-- `configs/` — base training configs (`configs/local*.yaml` is gitignored)
+- `data/beatmaps/{00-99}/{id}.osu.zst`: raw beatmaps
+- `data/features/{mode}_features.bin`: extracted features (schema in [`core/modes.py`](../core/modes.py), only rebuild with `build-features` when feature definitions change)
+- `runs/<name>/{std,taiko,catch,mania}/`: `config.json`, `model.safetensors`, `embeddings.parquet`, `search.bin`
+- `configs/`: base training configs (`configs/local*.yaml` is gitignored)
 
 ## Releases
 

@@ -21,12 +21,11 @@ Export workspace: `$commit`.
 From a source checkout:
 
 ```python
+from pathlib import Path
 import torch
 from core.model import BobertEncoder
 
-model = BobertEncoder.from_pretrained(
-    "runs/current/mania/model.safetensors", torch.device("cpu")
-)
+model = BobertEncoder.from_pretrained(Path("runs/current/mania"), torch.device("cpu"))
 ```
 
 [Source, training and evaluation](https://github.com/token03/bobert)
