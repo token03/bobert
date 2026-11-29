@@ -103,9 +103,12 @@ class Labels:
     weight: np.ndarray
     bias: np.ndarray
 
+    def scores(self, embeddings: np.ndarray) -> np.ndarray:
+        centroid = unit_rows(np.atleast_2d(embeddings).mean(axis=0))
+        return np.asarray(centroid @ self.weight + self.bias, dtype=np.float32)
+
     def name(self, embeddings: np.ndarray) -> str:
-        scores = unit_rows(embeddings.mean(axis=0)) @ self.weight + self.bias
-        return self.names[int(np.argmax(scores))]
+        return self.names[int(np.argmax(self.scores(embeddings)))]
 
 
 def read_labels(artifacts: RunArtifacts) -> Labels | None:

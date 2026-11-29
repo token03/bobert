@@ -12,11 +12,14 @@ import numpy as np
 import polars as pl
 import torch
 import torch.nn.functional as F
+from scipy.stats import spearmanr
+from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import GroupKFold
 
 from core.artifacts import RunArtifacts, checksum, run_artifacts
 from core.index import Index, read_index
 from core.modes import MODES
+from scripts.common.collections import mode_collections
 from scripts.common.paths import (
     BEATMAPS_PATH,
     COLLECTIONS_DIR,
@@ -1085,6 +1088,384 @@ def run_mapper_eval(targets: list[TargetData], _args: argparse.Namespace) -> Non
     )
 
 
+def sample_mapper_verification_pairs(
+    frame: pl.DataFrame, max_pairs: int = 2000, seed: int = 42
+) -> tuple[list[tuple[int, int]], list[tuple[int, int]], list[tuple[int, int]]]:
+    if len(frame) < 20:
+        return [], [], []
+    rng = np.random.default_rng(seed)
+    pool = frame.sample(n=min(len(frame), 80_000), seed=seed)
+    p_yr = pool["year"].to_numpy()
+    p_sr = pool["difficulty_rating"].to_numpy()
+    p_srbin = np.floor(p_sr * 2).astype(int)
+    p_id = pool["beatmap_id"].to_numpy()
+    p_uid = pool["user_id"].to_numpy()
+    p_art = pool["artist_norm"].to_numpy()
+    p_bpm = pool["bpm"].to_numpy()
+    p_len = pool["hit_length"].to_numpy()
+
+    buckets: dict[tuple[int, int], list[int]] = {}
+    for index in range(len(pool)):
+        buckets.setdefault((int(p_yr[index]), int(p_srbin[index])), []).append(index)
+    bucket_arrays = {key: np.asarray(rows) for key, rows in buckets.items()}
+
+    eligible = (
+        frame.group_by("user_id")
+        .agg(
+            pl.col("beatmapset_id").n_unique().alias("sets"),
+            pl.col("artist_norm").n_unique().alias("artists"),
+        )
+        .filter((pl.col("sets") >= 2) & (pl.col("artists") >= 2))
+        .sort("user_id")["user_id"]
+        .to_numpy()
+    )
+    if len(eligible) == 0:
+        return [], [], []
+    chosen = rng.choice(eligible, size=min(len(eligible), max_pairs * 2), replace=False)
+    by_user = frame.filter(pl.col("user_id").is_in(chosen.tolist())).partition_by(
+        "user_id", as_dict=True
+    )
+
+    pos: list[tuple[int, int]] = []
+    neg_rand: list[tuple[int, int]] = []
+    neg_matched: list[tuple[int, int]] = []
+    for (uid,), group in by_user.items():
+        if len(pos) >= max_pairs:
+            break
+        rows = group.to_dicts()
+        rows = [rows[int(k)] for k in rng.permutation(len(rows))]
+        for i, first in enumerate(rows):
+            if len(pos) >= max_pairs:
+                break
+            found = False
+            for second in rows[i + 1 :]:
+                if (
+                    first["beatmapset_id"] == second["beatmapset_id"]
+                    or first["artist_norm"] == second["artist_norm"]
+                ):
+                    continue
+                yr_b = int(second["year"])
+                sr_b = int(np.floor(second["difficulty_rating"] * 2))
+                nearby = [
+                    bucket_arrays[(yr_b + dy, sr_b + ds)]
+                    for dy in (-1, 0, 1)
+                    for ds in (-1, 0, 1)
+                    if (yr_b + dy, sr_b + ds) in bucket_arrays
+                ]
+                if not nearby:
+                    continue
+                cands = np.concatenate(nearby)
+                valid = cands[
+                    (p_uid[cands] != uid)
+                    & (p_art[cands] != first["artist_norm"])
+                    & (p_art[cands] != second["artist_norm"])
+                    & (np.abs(p_sr[cands] - second["difficulty_rating"]) <= 0.35)
+                    & (np.abs(p_bpm[cands] - second["bpm"]) <= 10.0)
+                    & (np.abs(p_len[cands] - second["hit_length"]) <= 0.25 * second["hit_length"])
+                ]
+                if len(valid) == 0:
+                    continue
+                matched_id = int(p_id[rng.choice(valid)])
+                for _ in range(32):
+                    pick = int(rng.integers(0, len(pool)))
+                    if p_uid[pick] != uid and p_art[pick] != first["artist_norm"]:
+                        rand_id = int(p_id[pick])
+                        break
+                else:
+                    continue
+                pos.append((int(first["beatmap_id"]), int(second["beatmap_id"])))
+                neg_rand.append((int(first["beatmap_id"]), rand_id))
+                neg_matched.append((int(first["beatmap_id"]), matched_id))
+                found = True
+                break
+            if found:
+                break
+    return pos, neg_rand, neg_matched
+
+
+def run_mapper_verification_eval(
+    targets: list[TargetData], _args: argparse.Namespace
+) -> None:
+    mode = targets[0].mode
+    shared = common_ids(targets)
+    if not shared:
+        return
+    min_sr = 5.0 if mode == "std" else 3.5
+    frame = (
+        load_beatmaps(
+            [
+                "beatmapset_id",
+                "user_id",
+                "artist",
+                "difficulty_rating",
+                "bpm",
+                "hit_length",
+                "ranked_date",
+                "submitted_date",
+            ]
+        )
+        .filter(
+            pl.col("beatmap_id").is_in(shared)
+            & pl.col("user_id").is_not_null()
+            & pl.col("difficulty_rating").is_between(min_sr, 11.0)
+            & pl.col("bpm").is_not_null()
+            & (pl.col("hit_length") >= 45)
+        )
+        .with_columns(
+            pl.col("artist")
+            .fill_null("")
+            .str.to_lowercase()
+            .str.strip_chars()
+            .alias("artist_norm"),
+            pl.coalesce("ranked_date", "submitted_date")
+            .str.slice(0, 4)
+            .cast(pl.Int32, strict=False)
+            .alias("year"),
+        )
+        .filter(pl.col("year").is_not_null())
+    )
+    all_pos, all_nr, all_nm = sample_mapper_verification_pairs(frame, max_pairs=2000)
+    if not all_pos:
+        return
+    col_maps = set(mode_collections(mode).explode("beatmap_id")["beatmap_id"].to_list())
+    col_mappers = set(
+        frame.filter(pl.col("beatmap_id").is_in(col_maps))["user_id"].to_list()
+    )
+    zs_pos, zs_nr, zs_nm = sample_mapper_verification_pairs(
+        frame.filter(~pl.col("user_id").is_in(col_mappers)), max_pairs=1200
+    )
+
+    ids = sorted(
+        {
+            beatmap_id
+            for pairs in (all_pos, all_nr, all_nm, zs_pos, zs_nr, zs_nm)
+            for pair in pairs
+            for beatmap_id in pair
+        }
+    )
+    lookup = {beatmap_id: index for index, beatmap_id in enumerate(ids)}
+
+    def score_split(
+        vectors: np.ndarray,
+        pos: list[tuple[int, int]],
+        nr: list[tuple[int, int]],
+        nm: list[tuple[int, int]],
+    ) -> tuple[float, float, float]:
+        def cosines(pairs: list[tuple[int, int]]) -> np.ndarray:
+            left = [lookup[a] for a, _ in pairs]
+            right = [lookup[b] for _, b in pairs]
+            return np.sum(vectors[left] * vectors[right], axis=1)
+
+        sp, sr, sm = cosines(pos), cosines(nr), cosines(nm)
+        labels = np.concatenate([np.ones(len(sp)), np.zeros(len(sp))])
+        return (
+            float(roc_auc_score(labels, np.concatenate([sp, sr]))),
+            float(roc_auc_score(labels, np.concatenate([sp, sm]))),
+            float(np.mean((sp > sm) + 0.5 * (sp == sm))),
+        )
+
+    metrics = {}
+    for target in targets:
+        vectors, _ = target.index_vectors(ids)
+        rand_auc, matched_auc, matched_2afc = score_split(
+            vectors, all_pos, all_nr, all_nm
+        )
+        row = {
+            "rand_auc": rand_auc,
+            "matched_auc": matched_auc,
+            "matched_2afc": matched_2afc,
+            "pairs": float(len(all_pos)),
+        }
+        if len(zs_pos) >= 100:
+            _, zs_auc, zs_2afc = score_split(vectors, zs_pos, zs_nr, zs_nm)
+            row["uncollected_matched_auc"] = zs_auc
+            row["uncollected_2afc"] = zs_2afc
+            row["uncollected_pairs"] = float(len(zs_pos))
+        metrics[target.name] = row
+    print_eval_result(EvalResult("Mapper Verification", metrics))
+
+
+def run_skill_residual_eval(
+    targets: list[TargetData], _args: argparse.Namespace
+) -> None:
+    if targets[0].mode != "std":
+        return
+    score_paths = sorted(DATA_DIR.glob("top10k*/scores.parquet"))
+    if not score_paths:
+        return
+    shared = set(common_ids(targets))
+    scores_lf = (
+        pl.scan_parquet(score_paths[-1])
+        .filter((pl.col("mods") == 0) & (pl.col("pp") > 0))
+        .select(["user_id", "beatmap_id", "pp", "accuracy"])
+    )
+    counts = (
+        scores_lf.group_by("beatmap_id")
+        .agg(pl.len().alias("n"))
+        .filter(pl.col("n") >= 150)
+        .sort("n", descending=True)
+        .collect()
+    )
+    kept = [
+        int(beatmap_id)
+        for beatmap_id in counts["beatmap_id"].to_list()
+        if int(beatmap_id) in shared
+    ][:3000]
+    if len(kept) < 100:
+        return
+    bm = (
+        load_beatmaps(
+            ["beatmapset_id", "user_id", "artist", "difficulty_rating", "bpm", "hit_length"]
+        )
+        .filter(
+            pl.col("beatmap_id").is_in(kept)
+            & (pl.col("difficulty_rating") >= 5.0)
+            & pl.col("bpm").is_not_null()
+            & pl.col("hit_length").is_not_null()
+        )
+        .with_columns(
+            pl.col("artist")
+            .fill_null("")
+            .str.to_lowercase()
+            .str.strip_chars()
+            .alias("artist_norm")
+        )
+    )
+    meta = {int(row["beatmap_id"]): row for row in bm.to_dicts()}
+    df = (
+        scores_lf.filter(pl.col("beatmap_id").is_in(list(meta)))
+        .group_by(["user_id", "beatmap_id"])
+        .agg(pl.col("pp").max().alias("pp"), pl.col("accuracy").max().alias("acc"))
+        .collect()
+        .with_columns(
+            (
+                (pl.col("pp") - pl.col("pp").mean().over("beatmap_id"))
+                / (pl.col("pp").std().over("beatmap_id") + 1e-6)
+            ).alias("z_pp"),
+            (
+                (pl.col("acc") - pl.col("acc").mean().over("beatmap_id"))
+                / (pl.col("acc").std().over("beatmap_id") + 1e-6)
+            ).alias("z_acc"),
+        )
+        .with_columns(
+            (pl.col("z_pp") - pl.col("z_pp").mean().over("user_id"))
+            .clip(-3.0, 3.0)
+            .alias("r_pp"),
+            (pl.col("z_acc") - pl.col("z_acc").mean().over("user_id"))
+            .clip(-3.0, 3.0)
+            .alias("r_acc"),
+        )
+    )
+    mids = sorted(df["beatmap_id"].unique().to_list())
+    users = sorted(df["user_id"].unique().to_list())
+    m2i = {int(m): i for i, m in enumerate(mids)}
+    u2i = {int(u): i for i, u in enumerate(users)}
+    u_idx = torch.from_numpy(df["user_id"].replace_strict(u2i).to_numpy().copy())
+    m_idx = torch.from_numpy(df["beatmap_id"].replace_strict(m2i).to_numpy().copy())
+    r_pp = torch.from_numpy(df["r_pp"].to_numpy().astype(np.float32).copy())
+    r_acc = torch.from_numpy(df["r_acc"].to_numpy().astype(np.float32).copy())
+
+    device = eval_device()
+    with torch.inference_mode():
+        present = torch.zeros((len(users), len(mids)), dtype=torch.float32, device=device)
+        present[u_idx, m_idx] = 1.0
+        overlap = (present.T @ present).cpu().numpy()
+
+        def residual_corr(values: torch.Tensor) -> np.ndarray:
+            mat = torch.zeros_like(present)
+            mat[u_idx, m_idx] = values.to(device)
+            dot = mat.T @ mat
+            sq = (mat * mat).T @ present
+            return (dot / torch.sqrt(torch.clamp(sq * sq.T, min=1e-8))).cpu().numpy()
+
+        corr_pp = residual_corr(r_pp)
+        corr_acc = residual_corr(r_acc)
+        del present
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
+
+    diag = np.diag(overlap).copy()
+    pmi = np.log(
+        np.maximum(overlap, 1.0) * len(users) / np.maximum(diag[:, None] * diag[None, :], 1.0)
+    )
+    m_set = np.array([meta[m]["beatmapset_id"] for m in mids])
+    m_uid = np.array([meta[m]["user_id"] or -1 for m in mids])
+    m_art = np.array([meta[m]["artist_norm"] for m in mids])
+    m_sr = np.array([meta[m]["difficulty_rating"] for m in mids], dtype=np.float32)
+    m_bpm = np.array([meta[m]["bpm"] for m in mids], dtype=np.float32)
+    m_len = np.array([meta[m]["hit_length"] for m in mids], dtype=np.float32)
+
+    iu, ju = np.triu_indices(len(mids), k=1)
+    mask = (
+        (overlap[iu, ju] >= 60)
+        & (m_set[iu] != m_set[ju])
+        & (m_uid[iu] != m_uid[ju])
+        & (m_art[iu] != m_art[ju])
+        & (np.abs(m_sr[iu] - m_sr[ju]) <= 0.4)
+        & (np.abs(m_bpm[iu] - m_bpm[ju]) <= 12.0)
+        & (np.abs(m_len[iu] - m_len[ju]) <= 0.25 * np.minimum(m_len[iu], m_len[ju]))
+    )
+    pi, pj = iu[mask], ju[mask]
+    if len(pi) < 500:
+        return
+    rng = np.random.default_rng(42)
+    sel = rng.choice(len(pi), size=min(len(pi), 30_000), replace=False)
+    pi_s, pj_s = pi[sel], pj[sel]
+    pp_vals = corr_pp[pi_s, pj_s]
+    acc_vals = corr_acc[pi_s, pj_s]
+    pmi_vals = pmi[pi_s, pj_s]
+
+    by_anchor: dict[int, list[int]] = {}
+    for k in range(len(pi)):
+        a, b = int(pi[k]), int(pj[k])
+        by_anchor.setdefault(a, []).append(b)
+        by_anchor.setdefault(b, []).append(a)
+
+    triples_pp: list[tuple[int, int, int]] = []
+    triples_acc: list[tuple[int, int, int]] = []
+    triples_pmi: list[tuple[int, int, int]] = []
+    pmi_hi = float(np.quantile(pmi_vals, 0.85))
+    pmi_lo = float(np.quantile(pmi_vals, 0.15))
+    for anchor, neighbors in by_anchor.items():
+        if len(neighbors) < 6:
+            continue
+        nb = np.asarray(neighbors)
+        for mat, hi, lo, out in (
+            (corr_pp, 0.22, 0.0, triples_pp),
+            (corr_acc, 0.22, 0.0, triples_acc),
+            (pmi, pmi_hi, pmi_lo, triples_pmi),
+        ):
+            pos_b = nb[mat[anchor, nb] >= hi]
+            neg_b = nb[mat[anchor, nb] <= lo]
+            if len(pos_b) and len(neg_b):
+                for _ in range(min(3, len(pos_b), len(neg_b))):
+                    out.append((anchor, int(rng.choice(pos_b)), int(rng.choice(neg_b))))
+
+    def eval_2afc(
+        vectors: np.ndarray, penalties: np.ndarray, triples: list[tuple[int, int, int]]
+    ) -> float:
+        a = [t[0] for t in triples]
+        p = [t[1] for t in triples]
+        n = [t[2] for t in triples]
+        sp = np.sum(vectors[a] * vectors[p], axis=1) - penalties[p]
+        sn = np.sum(vectors[a] * vectors[n], axis=1) - penalties[n]
+        return float(np.mean((sp > sn) + 0.5 * (sp == sn)))
+
+    metrics = {}
+    for target in targets:
+        vectors, penalties = target.index_vectors(mids)
+        csls = np.sum(vectors[pi_s] * vectors[pj_s], axis=1) - penalties[pi_s] - penalties[pj_s]
+        metrics[target.name] = {
+            "pp_residual_rho": float(spearmanr(csls, pp_vals).statistic),
+            "pp_residual_2afc": eval_2afc(vectors, penalties, triples_pp),
+            "acc_residual_rho": float(spearmanr(csls, acc_vals).statistic),
+            "acc_residual_2afc": eval_2afc(vectors, penalties, triples_acc),
+            "coplay_pmi_2afc": eval_2afc(vectors, penalties, triples_pmi),
+            "pairs": float(len(pi)),
+        }
+    print_eval_result(EvalResult("Skill Residual (Top 10k)", metrics))
+
+
 def run_item_item_eval(targets: list[TargetData], _args: argparse.Namespace) -> None:
     if targets[0].mode != "std":
         return
@@ -1219,6 +1600,8 @@ def main() -> None:
     if not args.retrieval_only:
         evals += [
             run_mapper_eval,
+            run_mapper_verification_eval,
+            run_skill_residual_eval,
             run_item_item_eval,
         ]
     for run_eval in evals:
