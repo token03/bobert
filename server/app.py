@@ -598,7 +598,6 @@ def play_groups(mode: str, plays: list[tuple[int, list[str]]]) -> dict[str, Any]
         [(beatmap_id, mods) for beatmap_id, mods in plays if beatmap_id in found],
         {beatmap_id: embedding for beatmap_id, (embedding, _) in found.items()},
         runtime.labels,
-        {beatmap_id: metadata for beatmap_id, (_, metadata) in found.items()},
     )
     return {
         "groups": [{"label": label, "beatmap_ids": ids} for label, ids in groups],

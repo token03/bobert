@@ -195,10 +195,9 @@ def sync(since: date | None = None, rescan: tuple[str, ...] = ()) -> set[int]:
     return changed
 
 
-def add_missing(ids: set[int]) -> None:
-    catalog = pd.read_parquet(BEATMAPS_PATH)
-    missing = sorted(ids - set(catalog["id"]))
-    if missing:
-        records = lookup(osu_api(), "Archive metadata", missing)
-        write_catalog(upsert(catalog, list(records.values())))
-        print(f"Added metadata for {len(records):,} of {len(missing):,} maps")
+def refresh_metadata(ids: set[int]) -> None:
+    if not ids:
+        return
+    records = lookup(osu_api(), "Archive metadata", sorted(ids))
+    write_catalog(upsert(pd.read_parquet(BEATMAPS_PATH), list(records.values())))
+    print(f"Refreshed metadata for {len(records):,} of {len(ids):,} maps")

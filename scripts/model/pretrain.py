@@ -52,6 +52,7 @@ def main() -> int:
         strain_weight=float(config.training.get("strain_weight", 1.0)),
         crop_contrast_weight=float(config.training.get("crop_contrast_weight", 0.0)),
         crop_projector=bool(config.training.get("crop_projector", True)),
+        crop_count=int(config.training.get("crop_count", 1)),
         obj_strain_weight=float(config.training.get("obj_strain_weight", 0.0)),
         tok_turn_weight=float(config.training.get("tok_turn_weight", 0.0)),
     )

@@ -2,7 +2,8 @@
 
 | Stage | Command | Purpose |
 | --- | --- | --- |
-| Data | `update` | Incremental osu! sync, `.osu` download, features/strains, embed, and `search.bin` rebuild |
+| Data | `update` | Import new maps from the newest data.ppy.sh archive, then features/strains, embed, and `search.bin` rebuild |
+| Data | `sync-maps` | Incremental osu! sync and mirror `.osu` download, then the same rebuild |
 | Data | `fetch-collections` | Refresh osu!collector and osu!stats collections in `data/collections/` |
 | Data | `build-features` | Rebuild `data/features/{mode}_features.bin` from stored maps |
 | Data | `build-strains` | Compute `data/strains.parquet` |

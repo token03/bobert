@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import re
 import tarfile
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -19,6 +20,8 @@ from scripts.common.paths import BEATMAPS_DIR, BEATMAPS_PATH, DATA_DIR
 from scripts.common.progress import ProgressLog
 
 FAILED_DOWNLOADS_PATH = DATA_DIR / ".failed_downloads.json"
+ARCHIVE_INDEX = "https://data.ppy.sh/"
+ARCHIVE_PATTERN = re.compile(r"\d{4}_\d{2}_\d{2}_osu_files\.tar\.bz2")
 BROWSER_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -159,6 +162,15 @@ def embedded_id(content: bytes) -> int | None:
         if key.strip().lower() == "beatmapid" and value.strip().isdigit():
             return int(value) or None
     return None
+
+
+def latest_archive() -> str:
+    response = httpx.get(ARCHIVE_INDEX, timeout=30)
+    response.raise_for_status()
+    names = ARCHIVE_PATTERN.findall(response.text)
+    if not names:
+        raise RuntimeError(f"no osu_files archive listed at {ARCHIVE_INDEX}")
+    return ARCHIVE_INDEX + max(names)
 
 
 @contextmanager

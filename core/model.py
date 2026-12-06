@@ -356,12 +356,15 @@ class BobertForPretraining(nn.Module):
         strain_weight: float = 1.0,
         crop_contrast_weight: float = 0.0,
         crop_projector: bool = True,
+        crop_count: int = 1,
         obj_strain_weight: float = 0.0,
         obj_strain_dim: int = 9,
         tok_turn_weight: float = 0.0,
         tok_turn_dim: int = 5,
     ):
         super().__init__()
+        if crop_count < 1:
+            raise ValueError("Crop count must be at least one")
         if bert.n_heads % 2:
             raise ValueError("Pretraining requires even attention heads")
         if section_contrast_weight < 0:
@@ -370,6 +373,7 @@ class BobertForPretraining(nn.Module):
         self.section_contrast_weight = section_contrast_weight
         self.strain_weight = strain_weight
         self.crop_contrast_weight = crop_contrast_weight
+        self.crop_count = crop_count
         self.obj_strain_weight = obj_strain_weight
         self.tok_turn_weight = tok_turn_weight
         width = bert.d_model // 2
@@ -490,7 +494,12 @@ class BobertForPretraining(nn.Module):
             else:
                 z_full = pooled
                 z_crop = crop_pooled
-            crop_contrast = self._contrast_loss(z_full, z_crop, contrast_groups, tau=0.1)
+            crop_contrast = torch.stack(
+                [
+                    self._contrast_loss(z_full, z, contrast_groups, tau=0.1)
+                    for z in z_crop.chunk(self.crop_count)
+                ]
+            ).mean()
 
         out: dict[str, Any] = {
             "mlm": self.mlm_head(self.decoder_norm(full[masked_idx])),

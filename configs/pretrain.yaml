@@ -39,6 +39,7 @@ training:
   crop_projector: true
   crop_max_len: 192
   crop_short_prob: 0.5
+  crop_count: 1
   optimizer:
     adamw_lr: 2.0e-4
     adamw_wd: 0.05

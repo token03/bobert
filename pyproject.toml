@@ -44,6 +44,7 @@ train = [
 
 [project.scripts]
 update = "scripts.update:main"
+sync-maps = "scripts.update:sync_maps"
 fetch-collections = "scripts.sources.collections:main"
 build-features = "scripts.dataset.features:main"
 build-strains = "scripts.dataset.strains:main"

@@ -20,7 +20,7 @@ from server.mods import MOD_ORDER, mods_name, normalize_mods
 
 IRC_HOST = "irc.ppy.sh"
 IRC_PORT = 6667
-WEB_URL = "https://bobert-web.pages.dev"
+WEB_URL = "https://bobert.hiyu.dev"
 PAGE_SIZE = 5
 POOL_SIZE = 80
 MAX_TOP_K = 1000

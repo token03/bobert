@@ -2,7 +2,7 @@
 
 **Bidirectional osu! Beatmap Encoder Representations from Transformers**
 
-[Try the search tool](https://bobert-web.pages.dev/) · [Model weights](https://huggingface.co/token03/bobert)
+[Try the search tool](https://bobert.hiyu.dev/) · [Model weights](https://huggingface.co/token03/bobert)
 
 BoBERT turns osu! beatmap hit objects into fixed-size embeddings across all four rulesets (`std`, `taiko`, `catch`, `mania`), capturing patterns, rhythm and map geometry. The model was primarily developed for similarity search and recommendation, but can be applied to other tasks such as classification, clustering and tagging.
 

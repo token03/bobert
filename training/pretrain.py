@@ -120,6 +120,7 @@ class PretrainCollate:
         crop_enabled: bool = False,
         crop_max_len: int = 192,
         crop_short_prob: float = 0.0,
+        crop_count: int = 1,
     ):
         self.mode = mode
         self.normalization = normalization
@@ -130,6 +131,7 @@ class PretrainCollate:
         self.crop_enabled = crop_enabled
         self.crop_max_len = int(crop_max_len)
         self.crop_short_prob = float(crop_short_prob)
+        self.crop_count = int(crop_count)
         self.ratio = float(masking.ratio)
         self.mean_span_length = float(masking.mean_span_length)
         self.border_columns = torch.tensor(
@@ -204,7 +206,9 @@ class PretrainCollate:
             out["tok_turn_targets"] = torch.cat(tt_list, dim=0)[visible_idx]
             out["tok_turn_valid"] = torch.cat(tv_list, dim=0)[visible_idx]
         if self.crop_enabled:
-            crops = [self._sample_crop(v) for v in vectors]
+            crops = [
+                self._sample_crop(v) for _ in range(self.crop_count) for v in vectors
+            ]
             packed_crops = pack(crops, self.normalization)
             out["crop_vectors"] = packed_crops.vectors
             out["crop_cu_seqlens"] = packed_crops.cu_seqlens
@@ -446,6 +450,7 @@ def pretrain(
             crop_enabled=model.crop_contrast_weight > 0,
             crop_max_len=int(training.get("crop_max_len", 192)),
             crop_short_prob=float(training.get("crop_short_prob", 0.0)),
+            crop_count=model.crop_count,
         )
         dataset = MapDataset(
             store, positions, data.max_seq_len, augment, obj_strains=obj_strain_store
