@@ -15,7 +15,7 @@ curl http://127.0.0.1:8008/health
 | --- | --- |
 | [`app.py`](app.py) | Routes and request logging |
 | [`runtime.py`](runtime.py) | Indexes, CSLS search, SQLite embedding cache |
-| [`osu.py`](osu.py) | osu! API client |
+| [`osu.py`](osu.py) | osu! API client, SQLite top-play cache (1 day) |
 | [`auth.py`](auth.py) | Session cookie signing |
 | [`plays.py`](plays.py), [`mods.py`](mods.py) | Top-play grouping |
 | [`bot.py`](bot.py) | Bancho IRC bot (`/np`, `!r [mods]`) |

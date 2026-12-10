@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 import os
+import sqlite3
 import time
 from enum import Enum
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
@@ -11,17 +15,28 @@ import httpx
 
 from core.osu import is_osu_file
 
+log = logging.getLogger("uvicorn.error")
+
 OSU_API_VERSION = "20241024"
 TOKEN_REFRESH_SKEW_SECONDS = 300
 REQUEST_INTERVAL_SECONDS = 1.0
+MAX_PLAYS = 100
+PLAYS_TTL_SECONDS = 24 * 60 * 60
+MAX_BACKOFF_SECONDS = 600.0
 
 
 class BeatmapUnavailableError(ValueError):
     pass
 
 
+class OsuUnavailableError(RuntimeError):
+    def __init__(self, retry_after: float):
+        super().__init__(f"osu! is unavailable, retry in {retry_after:.0f}s")
+        self.retry_after = retry_after
+
+
 class OsuClient:
-    def __init__(self, client: httpx.AsyncClient):
+    def __init__(self, client: httpx.AsyncClient, plays_cache: Path):
         self.client = client
         self.client_id = int(os.environ["OSU_CLIENT_ID"])
         self.client_secret = os.environ["OSU_CLIENT_SECRET"]
@@ -33,13 +48,62 @@ class OsuClient:
         self._token_lock = asyncio.Lock()
         self._pace_lock = asyncio.Lock()
         self._next_request = 0.0
+        self._blocked_until = 0.0
+        self._backoff = 0.0
         self._metadata: dict[int, dict[str, Any]] = {}
         self._metadata_tasks: dict[int, asyncio.Task[dict[str, Any]]] = {}
+        self._plays = sqlite3.connect(plays_cache, isolation_level=None)
+        self._plays.executescript(
+            """
+            PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+            CREATE TABLE IF NOT EXISTS top_plays (
+                user_id INTEGER NOT NULL,
+                ruleset TEXT NOT NULL,
+                fetched_at INTEGER NOT NULL,
+                plays TEXT NOT NULL,
+                PRIMARY KEY (user_id, ruleset)
+            ) WITHOUT ROWID;
+            """
+        )
 
     async def _pace(self) -> None:
         async with self._pace_lock:
             await asyncio.sleep(self._next_request - time.monotonic())
             self._next_request = time.monotonic() + REQUEST_INTERVAL_SECONDS
+
+    def _ensure_available(self) -> None:
+        remaining = self._blocked_until - time.monotonic()
+        if remaining > 0:
+            raise OsuUnavailableError(remaining)
+
+    def _back_off(self, retry_after: str | None) -> None:
+        now = time.monotonic()
+        if now < self._blocked_until:
+            return
+        self._backoff = min(max(self._backoff * 2, 1.0), MAX_BACKOFF_SECONDS)
+        delay = (
+            float(retry_after)
+            if retry_after and retry_after.isdigit()
+            else self._backoff
+        )
+        self._blocked_until = now + delay
+        log.warning("osu! backoff for %.0fs", delay)
+
+    async def _send(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        self._ensure_available()
+        await self._pace()
+        self._ensure_available()
+        try:
+            response = await self.client.request(method, url, **kwargs)
+        except httpx.TransportError:
+            self._back_off(None)
+            raise OsuUnavailableError(self._blocked_until - time.monotonic())
+        if response.status_code == 429 or response.status_code >= 500:
+            self._back_off(response.headers.get("retry-after"))
+            raise OsuUnavailableError(self._blocked_until - time.monotonic())
+        self._backoff = 0.0
+        return response
 
     def authorize_url(self, state: str) -> str:
         query = urlencode(
@@ -54,8 +118,8 @@ class OsuClient:
         return f"https://osu.ppy.sh/oauth/authorize?{query}"
 
     async def identify(self, code: str) -> dict[str, Any]:
-        await self._pace()
-        response = await self.client.post(
+        response = await self._send(
+            "POST",
             "https://osu.ppy.sh/oauth/token",
             json={
                 "client_id": self.client_id,
@@ -66,8 +130,8 @@ class OsuClient:
             },
         )
         response.raise_for_status()
-        await self._pace()
-        response = await self.client.get(
+        response = await self._send(
+            "GET",
             "https://osu.ppy.sh/api/v2/me",
             headers={
                 "Authorization": f"Bearer {response.json()['access_token']}",
@@ -79,6 +143,9 @@ class OsuClient:
 
     async def start(self) -> None:
         await self._access_token()
+
+    def close(self) -> None:
+        self._plays.close()
 
     async def _access_token(self, force: bool = False) -> str:
         if (
@@ -94,8 +161,8 @@ class OsuClient:
                 and self._expires_at > time.time() + TOKEN_REFRESH_SKEW_SECONDS
             ):
                 return self._token
-            await self._pace()
-            response = await self.client.post(
+            response = await self._send(
+                "POST",
                 "https://osu.ppy.sh/oauth/token",
                 json={
                     "client_id": self.client_id,
@@ -141,10 +208,30 @@ class OsuClient:
     async def top_plays(
         self, user_id: int, ruleset: str, limit: int
     ) -> list[dict[str, Any]]:
+        fresh_after = int(time.time()) - PLAYS_TTL_SECONDS
+        row = self._plays.execute(
+            "SELECT plays FROM top_plays WHERE user_id = ? AND ruleset = ? AND fetched_at > ?",
+            (user_id, ruleset, fresh_after),
+        ).fetchone()
+        if row is not None:
+            return json.loads(row[0])[:limit]
         scores = await self._get(
-            f"users/{int(user_id)}/scores/best", {"mode": ruleset, "limit": limit}
+            f"users/{int(user_id)}/scores/best", {"mode": ruleset, "limit": MAX_PLAYS}
         )
-        return [parse_play(score) for score in scores]
+        plays = [parse_play(score) for score in scores]
+        self._plays.execute(
+            "DELETE FROM top_plays WHERE fetched_at <= ?", (fresh_after,)
+        )
+        self._plays.execute(
+            "INSERT OR REPLACE INTO top_plays VALUES (?, ?, ?, ?)",
+            (
+                user_id,
+                ruleset,
+                int(time.time()),
+                json.dumps(plays, separators=(",", ":")),
+            ),
+        )
+        return plays[:limit]
 
     async def favourites(
         self, user_id: int, ruleset: str, limit: int
@@ -183,8 +270,8 @@ class OsuClient:
         self, path: str, params: Any, force: bool = False
     ) -> httpx.Response:
         token = await self._access_token(force)
-        await self._pace()
-        return await self.client.get(
+        return await self._send(
+            "GET",
             f"https://osu.ppy.sh/api/v2/{path}",
             params=params,
             headers={
@@ -194,8 +281,8 @@ class OsuClient:
         )
 
     async def download(self, beatmap_id: int) -> bytes:
-        await self._pace()
-        response = await self.client.get(
+        response = await self._send(
+            "GET",
             f"https://osu.ppy.sh/osu/{int(beatmap_id)}",
             headers={
                 "User-Agent": "bobert-api/0.1 (+https://osu.ppy.sh)",

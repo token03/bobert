@@ -27,8 +27,6 @@ BROWSER_HEADERS = {
     "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
 }
 WORKERS = 8
-RATE_LIMIT_RETRIES = 10
-MAX_BACKOFF = 600
 
 
 @dataclass
@@ -40,15 +38,12 @@ class Mirror:
 
     def fetch(self, client: httpx.Client, beatmap_id: int, beatmapset_id: int) -> bytes:
         url = self.url.format(id=beatmap_id, beatmapset_id=beatmapset_id)
-        for attempt in range(RATE_LIMIT_RETRIES):
-            self.throttle.wait()
-            response = client.get(url, headers=self.headers)
-            if response.status_code != 429:
-                break
-            backoff = float(response.headers.get("retry-after", 2**attempt))
-            self.throttle.pause(min(backoff, MAX_BACKOFF))
-        if response.status_code != 200:
-            raise ValueError(f"HTTP {response.status_code}")
+        try:
+            response = self.throttle(
+                lambda: client.get(url, headers=self.headers).raise_for_status()
+            )
+        except httpx.HTTPStatusError as error:
+            raise ValueError(f"HTTP {error.response.status_code}") from error
         if not is_osu_file(response.content):
             raise ValueError(f"invalid .osu file ({len(response.content)} bytes)")
         return response.content
@@ -64,7 +59,6 @@ def mirrors() -> list[Mirror]:
                 {"Token": token},
             )
         )
-    found.append(Mirror("osu.ppy.sh", "https://osu.ppy.sh/osu/{id}", BROWSER_HEADERS))
     found.append(Mirror("catboy.best", "https://catboy.best/osu/{id}", BROWSER_HEADERS))
     return found
 
@@ -203,7 +197,8 @@ def resolve_id(stem: str, content: bytes, by_checksum: dict[str, int]) -> int | 
 def import_archive(source: str) -> set[int]:
     catalog = pl.read_parquet(BEATMAPS_PATH, columns=["id", "checksum"]).drop_nulls()
     by_checksum = dict(zip(catalog["checksum"].str.to_lowercase(), catalog["id"]))
-    added: set[int] = set()
+    seen: set[int] = set()
+    added = 0
     with open_archive(source) as archive, ProgressLog("Importing archive") as progress:
         for member in archive:
             path = PurePosixPath(member.name)
@@ -214,11 +209,12 @@ def import_archive(source: str) -> set[int]:
             if not is_osu_file(content):
                 continue
             beatmap_id = resolve_id(path.stem, content, by_checksum)
-            if beatmap_id is None or beatmap_id in added:
+            if beatmap_id is None or beatmap_id in seen:
                 continue
+            seen.add(beatmap_id)
             destination = map_path(beatmap_id, BEATMAPS_DIR)
             if not destination.exists():
                 write_map(destination, content)
-                added.add(beatmap_id)
-    print(f"Imported {len(added):,} new maps from {source}", flush=True)
-    return added
+                added += 1
+    print(f"Imported {added:,} new of {len(seen):,} maps from {source}", flush=True)
+    return seen

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import logging
+import math
 import os
 import secrets
 import time
@@ -30,15 +31,21 @@ import uvicorn
 torch.set_num_threads(THREAD_COUNT)
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from core.modes import MODES, ModeName
 from server import auth
-from server.osu import BeatmapUnavailableError, OsuClient
+from server.osu import (
+    MAX_PLAYS,
+    BeatmapUnavailableError,
+    OsuClient,
+    OsuUnavailableError,
+)
 from server.plays import group_plays
 from server.runtime import (
+    CACHE_DB,
     Runtime,
     RuntimeRegistry,
     mean_embedding,
@@ -48,7 +55,6 @@ from server.runtime import (
 
 MAX_RECOMMEND_TOP_K = 1000
 MAX_RECOMMEND_SOURCES = 100
-MAX_PLAYS = 100
 MAX_UNINDEXED_SOURCES = 5
 MODE_BY_LABEL = {mode.label: name for name, mode in MODES.items()}
 
@@ -291,12 +297,14 @@ async def lifespan(_: FastAPI):
     )
     try:
         _runtime = await run_in_threadpool(RuntimeRegistry)
-        _osu = OsuClient(_http_client)
+        _osu = OsuClient(_http_client, CACHE_DB.with_name("plays.sqlite"))
         await _osu.start()
         yield
     finally:
         await _http_client.aclose()
         _http_client = None
+        if _osu is not None:
+            _osu.close()
         _osu = None
         _runtime = None
 
@@ -311,6 +319,15 @@ app = FastAPI(
     swagger_ui_oauth2_redirect_url="/api/docs/oauth2-redirect",
 )
 app.add_middleware(RequestLoggingMiddleware)
+
+
+@app.exception_handler(OsuUnavailableError)
+def osu_unavailable(_: Request, exc: OsuUnavailableError) -> JSONResponse:
+    return JSONResponse(
+        {"detail": str(exc)},
+        status_code=503,
+        headers={"Retry-After": str(math.ceil(exc.retry_after))},
+    )
 
 
 @app.get("/api/modes")

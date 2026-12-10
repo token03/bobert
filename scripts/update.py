@@ -13,7 +13,8 @@ from scripts.common.paths import FEATURES_DIR, RUNS_DIR
 from scripts.dataset.features import build_features
 from scripts.dataset.strains import build_strains
 from scripts.search_catalog import build_search
-from scripts.sources.catalog import RESCAN_CATEGORIES, refresh_metadata, sync
+from scripts.sources.beatconnect import sync
+from scripts.sources.catalog import refresh_metadata
 from scripts.sources.files import download, import_archive, latest_archive, stale_maps
 
 
@@ -46,8 +47,8 @@ def rebuild_run(
 def main() -> None:
     parser = version_parser(
         "Add the ranked and loved maps from an osu! archive that are not stored yet, "
-        "fetch their metadata, extend features and strains, embed them and rebuild "
-        "the search files"
+        "fetch metadata for archive maps not yet ranked or loved in the catalog, "
+        "extend features and strains, embed them and rebuild the search files"
     )
     parser.add_argument(
         "--archive",
@@ -64,7 +65,7 @@ def main() -> None:
 
 def sync_maps() -> None:
     parser = version_parser(
-        "Sync metadata from osu!, download new and changed .osu files from mirrors, "
+        "Sync metadata from Beatconnect, download new and changed .osu files from mirrors, "
         "extend features and strains, embed the changed maps and rebuild the search "
         "files"
     )
@@ -73,18 +74,11 @@ def sync_maps() -> None:
         type=date.fromisoformat,
         help="Sync changes after this date (default: last sync)",
     )
-    parser.add_argument(
-        "--rescan",
-        nargs="+",
-        choices=RESCAN_CATEGORIES,
-        default=[],
-        help="Also rescan whole categories to refresh play counts and favourites",
-    )
     args = parser.parse_args()
     run = RUNS_DIR / args.version
     modes = run_modes(run)
     step("Syncing metadata")
-    changed = sync(args.since, tuple(args.rescan))
+    changed = sync(args.since)
     step("Downloading maps")
     rebuild_run(run, modes, download(stale_maps(changed)))
 

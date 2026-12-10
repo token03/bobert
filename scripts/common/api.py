@@ -4,44 +4,104 @@ import time
 from collections.abc import Callable
 from typing import TypeVar
 
+import httpx
 from dotenv import load_dotenv
-from ossapi import Ossapi
 
 from scripts.common.paths import PROJECT_ROOT
 
 T = TypeVar("T")
 load_dotenv(PROJECT_ROOT / ".env")
 
+OSU_API_URL = "https://osu.ppy.sh/api/v2"
+OSU_API_VERSION = "20241024"
+MAX_FAILURES = 10
+
+
+class BackoffExhaustedError(RuntimeError):
+    pass
+
+
+def retryable(error: Exception) -> bool:
+    if isinstance(error, httpx.HTTPStatusError):
+        status = error.response.status_code
+        return status == 429 or status >= 500
+    return isinstance(error, httpx.TransportError)
+
+
+def retry_after(error: Exception) -> float | None:
+    if not isinstance(error, httpx.HTTPStatusError):
+        return None
+    value = error.response.headers.get("retry-after", "")
+    return float(value) if value.isdigit() else None
+
 
 class Throttle:
-    def __init__(self, delay: float, attempts: int = 3):
+    def __init__(self, delay: float):
         self.delay = delay
-        self.attempts = attempts
         self.lock = threading.Lock()
         self.next = 0.0
+        self.failures = 0
+        self.backed_off_at = 0.0
 
-    def wait(self) -> None:
+    def wait(self) -> float:
         with self.lock:
             delay = self.next - time.monotonic()
             if delay > 0:
                 time.sleep(delay)
-            self.next = time.monotonic() + self.delay
+            started = time.monotonic()
+            self.next = started + self.delay
+            return started
 
-    def pause(self, seconds: float) -> None:
+    def back_off(self, error: Exception, started: float) -> None:
         with self.lock:
-            self.next = max(self.next, time.monotonic() + seconds)
+            if started < self.backed_off_at:
+                return
+            self.failures += 1
+            if self.failures > MAX_FAILURES:
+                raise BackoffExhaustedError(
+                    f"giving up after {MAX_FAILURES} retries"
+                ) from error
+            now = time.monotonic()
+            delay = retry_after(error)
+            if delay is None:
+                delay = 2.0 ** (self.failures - 1)
+            self.backed_off_at = now
+            self.next = max(self.next, now + delay)
+            print(f"Backing off {delay:.0f}s after {error!r}", flush=True)
 
     def __call__(self, fn: Callable[..., T], *args, **kwargs) -> T:
-        for attempt in range(self.attempts):
-            self.wait()
+        while True:
+            started = self.wait()
             try:
-                return fn(*args, **kwargs)
-            except Exception:
-                if attempt == self.attempts - 1:
+                result = fn(*args, **kwargs)
+            except Exception as error:
+                if not retryable(error):
                     raise
-                self.pause(2**attempt)
-        raise AssertionError
+                self.back_off(error, started)
+                continue
+            with self.lock:
+                self.failures = 0
+            return result
 
 
-def osu_api() -> Ossapi:
-    return Ossapi(int(os.environ["OSU_CLIENT_ID"]), os.environ["OSU_CLIENT_SECRET"])
+def osu_client(throttle: Throttle) -> httpx.Client:
+    response = throttle(
+        lambda: httpx.post(
+            "https://osu.ppy.sh/oauth/token",
+            json={
+                "client_id": int(os.environ["OSU_CLIENT_ID"]),
+                "client_secret": os.environ["OSU_CLIENT_SECRET"],
+                "grant_type": "client_credentials",
+                "scope": "public",
+            },
+            timeout=30,
+        ).raise_for_status()
+    )
+    return httpx.Client(
+        base_url=OSU_API_URL,
+        timeout=30,
+        headers={
+            "Authorization": f"Bearer {response.json()['access_token']}",
+            "x-api-version": OSU_API_VERSION,
+        },
+    )

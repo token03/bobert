@@ -12,7 +12,6 @@ dependencies = [
     "huggingface-hub>=1.0",
     "numpy>=2.2,<2.3",
     "omegaconf>=2.3.0",
-    "ossapi>=5.3.3",
     "polars>=1.35.1",
     "pyarrow>=21.0.0",
     "python-dotenv>=1.1.1",
