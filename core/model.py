@@ -18,6 +18,7 @@ from .components import (
     MaskedLMHead,
     PLRFeatureTokenizer,
     RMSNorm,
+    token_positions,
 )
 from .dataset import Packed, pack
 from .modes import MODES, Mode
@@ -205,31 +206,12 @@ class BobertEncoder(nn.Module):
 
     def _rotary_freqs(
         self,
-        packed_output: torch.Tensor,
-        cu_seqlens: torch.Tensor,
-        positions: torch.Tensor,
-        rotary_indices: torch.Tensor | None = None,
+        event_positions: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        angles = self.rotary_angles[: positions.shape[0]]
-        if rotary_indices is None:
-            tokens = torch.arange(packed_output.shape[0], device=packed_output.device)
-            sequences = torch.bucketize(tokens, cu_seqlens[1:], right=True)
-            rotary_indices = tokens - cu_seqlens[sequences]
-        token_angles = angles[rotary_indices].repeat_interleave(2, -1).unsqueeze(1)
+        token_angles = (
+            self.rotary_angles[event_positions].repeat_interleave(2, -1).unsqueeze(1)
+        )
         return token_angles.cos(), token_angles.sin()
-
-    def _event_positions(
-        self,
-        n_tokens: int,
-        cu_seqlens: torch.Tensor,
-        rotary_indices: torch.Tensor | None,
-        device: torch.device,
-    ) -> torch.Tensor:
-        if rotary_indices is not None:
-            return rotary_indices
-        indices = torch.arange(n_tokens, device=device)
-        starts = cu_seqlens[torch.bucketize(indices, cu_seqlens[1:], right=True)]
-        return indices - starts
 
     def _tokenize(
         self,
@@ -239,10 +221,11 @@ class BobertEncoder(nn.Module):
     ) -> torch.Tensor:
         tokens = self.tokenizer(packed_vectors)
         if self.local_conv is not None:
-            ev_pos = self._event_positions(
-                packed_vectors.shape[0], cu_seqlens, rotary_indices, packed_vectors.device
+            seq_ids, default_positions = token_positions(
+                packed_vectors.shape[0], cu_seqlens
             )
-            tokens = self.local_conv(tokens, cu_seqlens, ev_pos)
+            ev_pos = default_positions if rotary_indices is None else rotary_indices
+            tokens = self.local_conv(tokens, cu_seqlens, ev_pos, seq_ids=seq_ids)
         return tokens
 
     def _encode(
@@ -256,9 +239,12 @@ class BobertEncoder(nn.Module):
         global_tokens: list[torch.Tensor] | None = None,
     ) -> torch.Tensor:
         packed_output = packed_embeddings
-        rotary_freqs = self._rotary_freqs(
-            packed_output, cu_seqlens, positions, rotary_indices
+        event_positions = (
+            token_positions(packed_output.shape[0], cu_seqlens)[1]
+            if rotary_indices is None
+            else rotary_indices
         )
+        rotary_freqs = self._rotary_freqs(event_positions)
         for i, layer in enumerate(self.layers):
             packed_output = layer(
                 packed_output,
@@ -272,7 +258,7 @@ class BobertEncoder(nn.Module):
                 if section_embeddings is not None:
                     section_embeddings.append(
                         self._get_section_embeddings(
-                            normalized, cu_seqlens, rotary_indices
+                            normalized, cu_seqlens, event_positions
                         )
                     )
                 if global_tokens is not None:
@@ -280,12 +266,13 @@ class BobertEncoder(nn.Module):
         packed_output = self.final_norm(packed_output)
         return packed_output
 
-    def _get_section_embeddings(self, values, cumulative, event_positions=None):
+    def _get_section_embeddings(
+        self,
+        values: torch.Tensor,
+        cumulative: torch.Tensor,
+        event_positions: torch.Tensor,
+    ) -> torch.Tensor:
         lengths = (cumulative[1:] - cumulative[:-1]).long()
-        if event_positions is None:
-            indices = torch.arange(len(values), device=values.device)
-            starts = cumulative[torch.bucketize(indices, cumulative[1:], right=True)]
-            event_positions = indices - starts
         first = (event_positions // 8 % 2 == 0).float()
         first_sum = torch.segment_reduce(
             values.float() * first[:, None], "sum", lengths=lengths, unsafe=True
@@ -390,8 +377,6 @@ class BobertForPretraining(nn.Module):
         crop_count: int = 1,
         obj_strain_weight: float = 0.0,
         obj_strain_dim: int = 9,
-        tok_turn_weight: float = 0.0,
-        tok_turn_dim: int = 5,
     ):
         super().__init__()
         if crop_count < 1:
@@ -406,7 +391,6 @@ class BobertForPretraining(nn.Module):
         self.crop_contrast_weight = crop_contrast_weight
         self.crop_count = crop_count
         self.obj_strain_weight = obj_strain_weight
-        self.tok_turn_weight = tok_turn_weight
         width = bert.d_model // 2
         self.decoder_projection = nn.Linear(bert.d_model, width, bias=False)
         self.decoder_mask = nn.Parameter(torch.randn(1, width) * 0.02)
@@ -442,9 +426,6 @@ class BobertForPretraining(nn.Module):
         )
         self.obj_strain_head = (
             nn.Linear(bert.d_model, obj_strain_dim) if obj_strain_weight > 0 else None
-        )
-        self.tok_turn_head = (
-            nn.Linear(bert.d_model, tok_turn_dim) if tok_turn_weight > 0 else None
         )
 
     def _contrast_loss(
@@ -495,7 +476,7 @@ class BobertForPretraining(nn.Module):
             self.decoder_mask.to(encoded.dtype).expand(len(packed_vectors), -1).clone()
         )
         full = full.index_copy(0, visible_idx, self.decoder_projection(encoded))
-        freqs = self.bert._rotary_freqs(full, cu_seqlens, positions)
+        freqs = self.bert._rotary_freqs(token_positions(len(full), cu_seqlens)[1])
         for layer in self.decoder:
             full = layer(
                 full,
@@ -542,9 +523,5 @@ class BobertForPretraining(nn.Module):
         if self.obj_strain_head is not None:
             out["obj_strain"] = self.obj_strain_head(
                 encoded.to(self.obj_strain_head.weight.dtype)
-            )
-        if self.tok_turn_head is not None:
-            out["tok_turn"] = self.tok_turn_head(
-                encoded.to(self.tok_turn_head.weight.dtype)
             )
         return out, packed_vectors[masked_idx]

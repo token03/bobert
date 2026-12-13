@@ -321,33 +321,57 @@ class LengthBucketBatchSampler(Sampler[list[int]]):
         max_tokens: int,
         seed: int,
         shuffle: bool = True,
+        sort_by_length: bool = True,
     ):
-        self.batches = length_buckets(lengths, batch_size, max_tokens)
+        self.lengths = np.asarray(lengths, dtype=np.int64)
+        self.batch_size = batch_size
+        self.max_tokens = max_tokens
         self.seed = seed
         self.shuffle = shuffle
+        self.sort_by_length = sort_by_length
         self.epoch = 0
+        self.batches = (
+            length_buckets(self.lengths, batch_size, max_tokens)
+            if sort_by_length
+            else self._random_batches(0)
+        )
+
+    def _random_batches(self, epoch: int) -> list[list[int]]:
+        order = np.random.default_rng(self.seed + epoch).permutation(len(self.lengths))
+        return pack_batches(
+            self.lengths, order.tolist(), self.batch_size, self.max_tokens
+        )
 
     def set_epoch(self, epoch: int) -> None:
         self.epoch = epoch
+        if not self.sort_by_length:
+            self.batches = self._random_batches(epoch)
 
     def __len__(self) -> int:
         return len(self.batches)
 
     def __iter__(self) -> Iterator[list[int]]:
-        batches = list(self.batches)
-        if self.shuffle:
-            random.Random(self.seed + self.epoch).shuffle(batches)
+        if self.sort_by_length:
+            batches = list(self.batches)
+            if self.shuffle:
+                random.Random(self.seed + self.epoch).shuffle(batches)
+        else:
+            batches = self._random_batches(self.epoch)
+            self.batches = batches
         self.epoch += 1
         yield from batches
 
 
-def length_buckets(
-    lengths: np.ndarray, batch_size: int | None, max_tokens: int
+def pack_batches(
+    lengths: np.ndarray,
+    order: Sequence[int],
+    batch_size: int | None,
+    max_tokens: int,
 ) -> list[list[int]]:
     batches: list[list[int]] = []
     batch: list[int] = []
     tokens = 0
-    for index in np.argsort(lengths, kind="stable").tolist():
+    for index in order:
         length = int(lengths[index])
         if batch and (len(batch) == batch_size or tokens + length > max_tokens):
             batches.append(batch)
@@ -357,6 +381,14 @@ def length_buckets(
     if batch:
         batches.append(batch)
     return batches
+
+
+def length_buckets(
+    lengths: np.ndarray, batch_size: int | None, max_tokens: int
+) -> list[list[int]]:
+    return pack_batches(
+        lengths, np.argsort(lengths, kind="stable").tolist(), batch_size, max_tokens
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -446,11 +478,17 @@ def map_loader(
     shuffle: bool = False,
     seed: int = 0,
     workers: int = 0,
+    sort_by_length: bool = True,
 ) -> DataLoader:
     return DataLoader(
         dataset,
         batch_sampler=LengthBucketBatchSampler(
-            dataset.lengths(), batch_size, max_tokens, seed, shuffle
+            dataset.lengths(),
+            batch_size,
+            max_tokens,
+            seed,
+            shuffle,
+            sort_by_length=sort_by_length,
         ),
         collate_fn=collate,
         num_workers=workers,

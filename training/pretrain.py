@@ -73,50 +73,15 @@ def right_borders(mask: torch.Tensor) -> torch.Tensor:
     return borders
 
 
-def per_token_turn_harmonics(
-    vector: torch.Tensor, mask: torch.Tensor
-) -> tuple[torch.Tensor, torch.Tensor]:
-    n = len(vector)
-    targets = torch.zeros((n, 5), dtype=torch.float32)
-    valid_out = torch.zeros(n, dtype=torch.bool)
-    if n < 2:
-        return targets, valid_out
-    vis = ~mask
-    valid = vector[:, 24].round() == 1
-    d = vector[:, 2].float()
-    c = vector[:, 3].float()
-    s = vector[:, 4].float()
-    log_25 = float(np.log1p(25.0))
-    ok = (
-        vis[1:]
-        & vis[:-1]
-        & valid[1:]
-        & valid[:-1]
-        & (d[1:] >= log_25)
-        & (d[:-1] >= log_25)
-    )
-    tc = (c[1:] * c[:-1] + s[1:] * s[:-1]).clamp(-1.0, 1.0)
-    ts = (s[1:] * c[:-1] - c[1:] * s[:-1]).clamp(-1.0, 1.0)
-    tc2 = tc * tc
-    targets[1:, 0] = tc
-    targets[1:, 1] = ts
-    targets[1:, 2] = 2.0 * tc2 - 1.0
-    targets[1:, 3] = 4.0 * tc2 * tc - 3.0 * tc
-    targets[1:, 4] = 8.0 * tc2 * tc2 - 8.0 * tc2 + 1.0
-    valid_out[1:] = ok
-    return targets, valid_out
-
-
 class PretrainCollate:
     def __init__(
         self,
         mode: Mode,
         normalization: torch.Tensor,
-        strains: torch.Tensor,
+        strains: torch.Tensor | None,
         groups: np.ndarray,
         masking: DictConfig,
         obj_strain_stats: tuple[torch.Tensor, torch.Tensor] | None = None,
-        tok_turn_aux: bool = False,
         crop_enabled: bool = False,
         crop_max_len: int = 192,
         crop_short_prob: float = 0.0,
@@ -127,7 +92,6 @@ class PretrainCollate:
         self.strains = strains
         self.groups = groups
         self.obj_strain_stats = obj_strain_stats
-        self.tok_turn_aux = tok_turn_aux
         self.crop_enabled = crop_enabled
         self.crop_max_len = int(crop_max_len)
         self.crop_short_prob = float(crop_short_prob)
@@ -175,7 +139,6 @@ class PretrainCollate:
             "masked_idx": offset_indices(masks, cu_seqlens),
             "cu_seqlens": cu_seqlens,
             "max_seqlen": packed.max_seqlen,
-            "strain_targets": self.strains[list(indices)],
             "contrast_groups": torch.from_numpy(self.groups[list(indices)]),
             "visible_idx": visible_idx,
             "visible_positions": torch.cat(visible),
@@ -183,6 +146,8 @@ class PretrainCollate:
                 visible_lengths.cumsum(0, dtype=torch.int32), (1, 0)
             ),
         }
+        if self.strains is not None:
+            out["strain_targets"] = self.strains[list(indices)]
         if obj_list is not None and self.obj_strain_stats is not None:
             mean, std = self.obj_strain_stats
             dim = mean.shape[0]
@@ -199,12 +164,6 @@ class PretrainCollate:
             all_valid = torch.cat(valid_chunks, dim=0)
             out["obj_strain_targets"] = all_obj[visible_idx]
             out["obj_strain_valid"] = all_valid[visible_idx]
-        if self.tok_turn_aux and self.mode.name == "std":
-            tt_list, tv_list = zip(
-                *(per_token_turn_harmonics(v, m) for v, m in zip(vectors, masks))
-            )
-            out["tok_turn_targets"] = torch.cat(tt_list, dim=0)[visible_idx]
-            out["tok_turn_valid"] = torch.cat(tv_list, dim=0)[visible_idx]
         if self.crop_enabled:
             crops = [
                 self._sample_crop(v) for _ in range(self.crop_count) for v in vectors
@@ -306,16 +265,6 @@ def pretraining_losses(
         obj_loss = (per_tok * valid).sum() / valid.sum().clamp_min(1.0)
         out["obj_strain"] = obj_loss
         out["loss"] = out["loss"] + model.obj_strain_weight * obj_loss
-    if "tok_turn" in predictions and "tok_turn_targets" in batch:
-        per_tok = F.smooth_l1_loss(
-            predictions["tok_turn"].float(),
-            batch["tok_turn_targets"].float(),
-            reduction="none",
-        ).mean(dim=-1)
-        valid = batch["tok_turn_valid"].float()
-        tt_loss = (per_tok * valid).sum() / valid.sum().clamp_min(1.0)
-        out["tok_turn"] = tt_loss
-        out["loss"] = out["loss"] + model.tok_turn_weight * tt_loss
     return out
 
 
@@ -435,9 +384,11 @@ def pretrain(
 
     train_maps = MapDataset(store, train, data.max_seq_len, augment=True)
     model.bert.tokenizer.normalization.copy_(mode.fit_stats(train_maps.vectors()))
-    train_strains = torch.from_numpy(strains[train_rows])
-    strain_mean, strain_std = train_strains.mean(0), train_strains.std(0, correction=0)
-    normalized_strains = (torch.from_numpy(strains) - strain_mean) / strain_std
+    normalized_strains: torch.Tensor | None = None
+    if model.strain_weight > 0:
+        train_strains = torch.from_numpy(strains[train_rows])
+        strain_mean, strain_std = train_strains.mean(0), train_strains.std(0, correction=0)
+        normalized_strains = (torch.from_numpy(strains) - strain_mean) / strain_std
     groups = contrast_groups(
         store.beatmap_ids[candidates], data_dir / "beatmaps.parquet"
     )
@@ -469,11 +420,10 @@ def pretrain(
         collate = PretrainCollate(
             mode,
             model.bert.tokenizer.normalization.cpu(),
-            normalized_strains[rows],
+            None if normalized_strains is None else normalized_strains[rows],
             groups[rows],
             training.masking,
             obj_strain_stats=obj_strain_stats,
-            tok_turn_aux=model.tok_turn_weight > 0,
             crop_enabled=model.crop_contrast_weight > 0,
             crop_max_len=int(training.get("crop_max_len", 192)),
             crop_short_prob=float(training.get("crop_short_prob", 0.0)),
@@ -490,6 +440,7 @@ def pretrain(
             shuffle=shuffle,
             seed=data.seed,
             workers=data.num_workers,
+            sort_by_length=not (shuffle and bool(training.get("random_packing", False))),
         )
 
     collate, train_loader = loader(train, train_rows, True, True)

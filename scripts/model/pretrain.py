@@ -54,7 +54,6 @@ def main() -> int:
         crop_projector=bool(config.training.get("crop_projector", True)),
         crop_count=int(config.training.get("crop_count", 1)),
         obj_strain_weight=float(config.training.get("obj_strain_weight", 0.0)),
-        tok_turn_weight=float(config.training.get("tok_turn_weight", 0.0)),
     )
     store = FeatureStore(feature_path(FEATURES_DIR, args.mode), args.mode)
     pretrain(model, store, config, DATA_DIR, artifacts.directory)

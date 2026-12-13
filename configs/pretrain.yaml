@@ -31,6 +31,7 @@ training:
   epochs: 20
   batch_size: 64
   max_tokens: 32768
+  random_packing: true
   grad_accum: 2
   grad_clip: 1.0
   warmup_ratio: 0.01
@@ -38,7 +39,6 @@ training:
   section_contrast_weight: 0.02
   strain_weight: 0.0
   obj_strain_weight: 0.5
-  tok_turn_weight: 0.15
   crop_contrast_weight: 0.3
   crop_projector: true
   crop_max_len: 192

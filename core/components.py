@@ -18,6 +18,14 @@ def rotate_half(x: torch.Tensor) -> torch.Tensor:
     return torch.stack((-pairs[..., 1], pairs[..., 0]), dim=-1).flatten(-2)
 
 
+def token_positions(
+    n_tokens: int, cu_seqlens: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    indices = torch.arange(n_tokens, device=cu_seqlens.device)
+    seq_ids = torch.bucketize(indices, cu_seqlens[1:], right=True)
+    return seq_ids, indices - cu_seqlens[seq_ids]
+
+
 class RMSNorm(nn.Module):
     def __init__(self, hidden_size: int, eps: float = 1e-5):
         super().__init__()
@@ -248,51 +256,15 @@ class EncoderLayer(nn.Module):
         return x + self.dropout(fed)
 
 
-class FeatureTokenizer(nn.Module):
+class _BaseTokenizer(nn.Module):
     normalization: torch.Tensor
-    numeric_indices: torch.Tensor
-    numeric_mask: torch.Tensor
     categorical_indices: torch.Tensor
     categorical_cardinalities: torch.Tensor
     category_offsets: torch.Tensor
 
-    def __init__(
-        self,
-        mode: Mode,
-        d_feat: int,
-        d_model: int,
-        excluded: Collection[str] = (),
-    ):
+    def __init__(self, mode: Mode, d_feat: int, d_model: int, n_numeric: int):
         super().__init__()
         self.mode = mode
-        excluded_set = set(excluded)
-        numeric_indices, numeric_mask, sizes, group_names = [], [], [], []
-        for group in mode.groups:
-            kept = [name for name in group if name not in excluded_set]
-            if not kept:
-                continue
-            indices = [mode.index[name] for name in kept]
-            numeric_indices.append(indices + [indices[0]] * (3 - len(indices)))
-            numeric_mask.append([1.0] * len(indices) + [0.0] * (3 - len(indices)))
-            sizes.append(len(indices))
-            group_names.append(kept[0])
-        self.group_names = tuple(group_names)
-        self.numeric_weight = nn.Parameter(torch.zeros(len(sizes), 3, d_feat))
-        self.numeric_bias = nn.Parameter(torch.empty(len(sizes), d_feat))
-        for index, size in enumerate(sizes):
-            nn.init.xavier_uniform_(
-                self.numeric_weight[index, :size].T,
-                gain=nn.init.calculate_gain("tanh"),
-            )
-            bound = 1 / size**0.5
-            nn.init.uniform_(self.numeric_bias[index], -bound, bound)
-        self.register_buffer(
-            "numeric_indices", torch.tensor(numeric_indices), persistent=False
-        )
-        self.register_buffer(
-            "numeric_mask", torch.tensor(numeric_mask), persistent=False
-        )
-
         self.categorical_names = tuple(name for name, _ in mode.categorical)
         cardinalities = [cardinality for _, cardinality in mode.categorical]
         offsets = [1 + sum(cardinalities[:i]) for i in range(len(cardinalities))]
@@ -319,20 +291,10 @@ class FeatureTokenizer(nn.Module):
                 (torch.zeros(len(mode.features)), torch.ones(len(mode.features)))
             ),
         )
-        self.out = nn.Linear(
-            (len(sizes) + len(cardinalities)) * d_feat, d_model, bias=False
-        )
+        self.out = nn.Linear((n_numeric + len(cardinalities)) * d_feat, d_model, bias=False)
         self.norm = RMSNorm(d_model)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        numeric = x[..., self.numeric_indices] * self.numeric_mask.to(x.dtype)
-        hidden = (numeric[..., None] * self.numeric_weight).sum(dim=-2)
-        numeric_tokens = torch.tanh(hidden + self.numeric_bias) - torch.tanh(
-            self.numeric_bias
-        )
-        numeric_tokens = (
-            numeric_tokens * self.mode.gate_mask(x, self.group_names)[..., None]
-        )
+    def _project(self, x: torch.Tensor, numeric_tokens: torch.Tensor) -> torch.Tensor:
         ids = x[..., self.categorical_indices].round().long().clamp_min(0)
         ids = torch.minimum(ids, self.categorical_cardinalities - 1)
         lookup = torch.where(
@@ -345,6 +307,101 @@ class FeatureTokenizer(nn.Module):
             (numeric_tokens.flatten(-2), categorical_tokens.flatten(-2)), dim=-1
         )
         return self.norm(self.out(features))
+
+
+class FeatureTokenizer(_BaseTokenizer):
+    numeric_indices: torch.Tensor
+    numeric_mask: torch.Tensor
+
+    def __init__(
+        self,
+        mode: Mode,
+        d_feat: int,
+        d_model: int,
+        excluded: Collection[str] = (),
+    ):
+        excluded_set = set(excluded)
+        numeric_indices, numeric_mask, sizes, group_names = [], [], [], []
+        for group in mode.groups:
+            kept = [name for name in group if name not in excluded_set]
+            if not kept:
+                continue
+            indices = [mode.index[name] for name in kept]
+            numeric_indices.append(indices + [indices[0]] * (3 - len(indices)))
+            numeric_mask.append([1.0] * len(indices) + [0.0] * (3 - len(indices)))
+            sizes.append(len(indices))
+            group_names.append(kept[0])
+        super().__init__(mode, d_feat, d_model, n_numeric=len(sizes))
+        self.group_names = tuple(group_names)
+        self.numeric_weight = nn.Parameter(torch.zeros(len(sizes), 3, d_feat))
+        self.numeric_bias = nn.Parameter(torch.empty(len(sizes), d_feat))
+        for index, size in enumerate(sizes):
+            nn.init.xavier_uniform_(
+                self.numeric_weight[index, :size].T,
+                gain=nn.init.calculate_gain("tanh"),
+            )
+            bound = 1 / size**0.5
+            nn.init.uniform_(self.numeric_bias[index], -bound, bound)
+        self.register_buffer(
+            "numeric_indices", torch.tensor(numeric_indices), persistent=False
+        )
+        self.register_buffer(
+            "numeric_mask", torch.tensor(numeric_mask), persistent=False
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        numeric = x[..., self.numeric_indices] * self.numeric_mask.to(x.dtype)
+        hidden = (numeric[..., None] * self.numeric_weight).sum(dim=-2)
+        numeric_tokens = torch.tanh(hidden + self.numeric_bias) - torch.tanh(
+            self.numeric_bias
+        )
+        numeric_tokens = (
+            numeric_tokens * self.mode.gate_mask(x, self.group_names)[..., None]
+        )
+        return self._project(x, numeric_tokens)
+
+
+class PLRFeatureTokenizer(_BaseTokenizer):
+    cont_indices: torch.Tensor
+
+    def __init__(
+        self,
+        mode: Mode,
+        d_feat: int,
+        d_model: int,
+        n_frequencies: int = 16,
+        sigma: float = 0.10,
+        excluded: Collection[str] = (),
+    ):
+        excluded_set = set(excluded)
+        cont_names = tuple(name for name in mode.continuous if name not in excluded_set)
+        super().__init__(mode, d_feat, d_model, n_numeric=len(cont_names))
+        self.cont_names = cont_names
+        n_cont = len(cont_names)
+        self.register_buffer(
+            "cont_indices",
+            torch.tensor([mode.index[name] for name in cont_names]),
+            persistent=False,
+        )
+        self.frequencies = nn.Parameter(torch.randn(n_cont, n_frequencies) * sigma)
+        in_dim = 2 * n_frequencies + 1
+        self.plr_weight = nn.Parameter(
+            torch.randn(n_cont, in_dim, d_feat) * (in_dim**-0.5)
+        )
+        self.plr_bias = nn.Parameter(torch.zeros(n_cont, d_feat))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        xc = x[..., self.cont_indices].float()
+        angles = (2.0 * math.pi) * xc.unsqueeze(-1) * self.frequencies.float()
+        periodic = torch.cat(
+            (angles.sin(), angles.cos(), xc.unsqueeze(-1)), dim=-1
+        ).to(x.dtype)
+        cont_tokens = F.silu(
+            torch.einsum("nck,ckd->ncd", periodic, self.plr_weight.to(x.dtype))
+            + self.plr_bias.to(x.dtype)
+        )
+        cont_tokens = cont_tokens * self.mode.gate_mask(x, self.cont_names)[..., None]
+        return self._project(x, cont_tokens)
 
 
 class MaskedDepthwiseConv1d(nn.Module):
@@ -365,129 +422,30 @@ class MaskedDepthwiseConv1d(nn.Module):
         x: torch.Tensor,
         cu_seqlens: torch.Tensor,
         event_positions: torch.Tensor,
+        seq_ids: torch.Tensor | None = None,
     ) -> torch.Tensor:
         n = x.shape[0]
         if n <= 1:
             return x
-        seq_ids = torch.bucketize(
-            torch.arange(n, device=x.device), cu_seqlens[1:], right=True
-        )
+        if seq_ids is None:
+            seq_ids, _ = token_positions(n, cu_seqlens)
+        r = self.radius
         h = self.norm(x)
-        acc = torch.zeros_like(h)
+        h_pad = F.pad(h, (0, 0, r, r))
+        seq_pad = F.pad(seq_ids, (r, r), value=-1)
+        pos_pad = F.pad(event_positions, (r, r), value=-r - 1)
         w = self.weight.to(h.dtype)
-        for idx, offset in enumerate(range(-self.radius, self.radius + 1)):
+        acc = h * w[r]
+        for idx, offset in enumerate(range(-r, r + 1)):
             if offset == 0:
-                acc = acc + h * w[idx]
                 continue
-            if offset < 0:
-                shift = -offset
-                if shift >= n:
-                    continue
-                valid = (seq_ids[shift:] == seq_ids[:-shift]) & (
-                    event_positions[shift:] - event_positions[:-shift] == shift
-                )
-                contrib = h[:-shift] * (w[idx] * valid[:, None].to(h.dtype))
-                acc = torch.cat((acc[:shift], acc[shift:] + contrib), dim=0)
-            else:
-                shift = offset
-                if shift >= n:
-                    continue
-                valid = (seq_ids[:-shift] == seq_ids[shift:]) & (
-                    event_positions[shift:] - event_positions[:-shift] == shift
-                )
-                contrib = h[shift:] * (w[idx] * valid[:, None].to(h.dtype))
-                acc = torch.cat((acc[:-shift] + contrib, acc[-shift:]), dim=0)
+            start = r + offset
+            valid = (
+                (seq_pad[start : start + n] == seq_ids)
+                & (pos_pad[start : start + n] - event_positions == offset)
+            )[:, None].to(h.dtype)
+            acc = acc + h_pad[start : start + n] * (w[idx] * valid)
         return x + acc * self.gate.to(x.dtype)
-
-
-class PLRFeatureTokenizer(nn.Module):
-    normalization: torch.Tensor
-    cont_indices: torch.Tensor
-    categorical_indices: torch.Tensor
-    categorical_cardinalities: torch.Tensor
-    category_offsets: torch.Tensor
-
-    def __init__(
-        self,
-        mode: Mode,
-        d_feat: int,
-        d_model: int,
-        n_frequencies: int = 16,
-        sigma: float = 0.10,
-        excluded: Collection[str] = (),
-    ):
-        super().__init__()
-        self.mode = mode
-        excluded_set = set(excluded)
-        self.cont_names = tuple(
-            name for name in mode.continuous if name not in excluded_set
-        )
-        n_cont = len(self.cont_names)
-        self.register_buffer(
-            "cont_indices",
-            torch.tensor([mode.index[name] for name in self.cont_names]),
-            persistent=False,
-        )
-        self.frequencies = nn.Parameter(torch.randn(n_cont, n_frequencies) * sigma)
-        in_dim = 2 * n_frequencies + 1
-        self.plr_weight = nn.Parameter(
-            torch.randn(n_cont, in_dim, d_feat) * (in_dim**-0.5)
-        )
-        self.plr_bias = nn.Parameter(torch.zeros(n_cont, d_feat))
-
-        self.categorical_names = tuple(name for name, _ in mode.categorical)
-        cardinalities = [cardinality for _, cardinality in mode.categorical]
-        offsets = [1 + sum(cardinalities[:i]) for i in range(len(cardinalities))]
-        self.register_buffer(
-            "categorical_indices",
-            torch.tensor([mode.index[name] for name in self.categorical_names]),
-            persistent=False,
-        )
-        self.register_buffer(
-            "categorical_cardinalities", torch.tensor(cardinalities), persistent=False
-        )
-        self.register_buffer(
-            "category_offsets", torch.tensor(offsets), persistent=False
-        )
-        self.categorical_weight = nn.Parameter(
-            torch.empty(1 + sum(cardinalities), d_feat)
-        )
-        nn.init.normal_(self.categorical_weight, std=d_feat**-0.5)
-        with torch.no_grad():
-            self.categorical_weight[0].zero_()
-        self.register_buffer(
-            "normalization",
-            torch.stack(
-                (torch.zeros(len(mode.features)), torch.ones(len(mode.features)))
-            ),
-        )
-        self.out = nn.Linear((n_cont + len(cardinalities)) * d_feat, d_model, bias=False)
-        self.norm = RMSNorm(d_model)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        xc = x[..., self.cont_indices].float()
-        angles = (2.0 * math.pi) * xc.unsqueeze(-1) * self.frequencies.float()
-        periodic = torch.cat(
-            (angles.sin(), angles.cos(), xc.unsqueeze(-1)), dim=-1
-        ).to(x.dtype)
-        cont_tokens = F.silu(
-            torch.einsum("nck,ckd->ncd", periodic, self.plr_weight.to(x.dtype))
-            + self.plr_bias.to(x.dtype)
-        )
-        cont_tokens = cont_tokens * self.mode.gate_mask(x, self.cont_names)[..., None]
-
-        ids = x[..., self.categorical_indices].round().long().clamp_min(0)
-        ids = torch.minimum(ids, self.categorical_cardinalities - 1)
-        lookup = torch.where(
-            self.mode.gate_mask(x, self.categorical_names),
-            ids + self.category_offsets,
-            torch.zeros_like(ids),
-        )
-        categorical_tokens = F.embedding(lookup, self.categorical_weight, padding_idx=0)
-        features = torch.cat(
-            (cont_tokens.flatten(-2), categorical_tokens.flatten(-2)), dim=-1
-        )
-        return self.norm(self.out(features))
 
 
 class MaskedLMHead(nn.Module):
