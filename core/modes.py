@@ -678,7 +678,6 @@ class Mode:
     columns: tuple[str, ...]
     prepare: Prepare = field(repr=False)
     features: tuple[Feature, ...] = field(repr=False)
-    groups: tuple[tuple[str, ...], ...]
     right_border: tuple[str, ...]
     strains: dict[str, float]
     flips: tuple[tuple[str, ...], ...] = ()
@@ -805,22 +804,6 @@ MODES = {
         ),
         prepare=std_objects,
         features=std_features(),
-        groups=(
-            ("norm_x", "norm_y"),
-            JUMPS,
-            ONSETS,
-            ("log_span_duration_ms", "span_rhythm_cos", "span_rhythm_sin"),
-            ("log_spinner_duration_ms", "spinner_rhythm_cos", "spinner_rhythm_sin"),
-            ("log_span_length",),
-            (
-                "log_span_end_distance",
-                "span_end_direction_cos",
-                "span_end_direction_sin",
-            ),
-            ("curve_residual_1_dx", "curve_residual_1_dy"),
-            ("curve_residual_2_dx", "curve_residual_2_dy"),
-            ("log_gray_anchor_count",),
-        ),
         right_border=(*JUMPS, *ONSETS, "incoming_motion_valid"),
         strains={
             "aim": 1.0,
@@ -856,11 +839,6 @@ MODES = {
         columns=(*TIMING_COLUMNS, "hit_sound"),
         prepare=taiko_objects,
         features=taiko_features(),
-        groups=(
-            ONSETS,
-            ("log_drumroll_duration_ms", "drumroll_rhythm_cos", "drumroll_rhythm_sin"),
-            ("log_swell_duration_ms",),
-        ),
         right_border=(*ONSETS, "onset_state"),
         strains={"stars": 1.0},
     ),
@@ -879,14 +857,6 @@ MODES = {
         ),
         prepare=catch_objects,
         features=catch_features(),
-        groups=(
-            ("norm_x",),
-            ("log_movement_distance", "movement_direction"),
-            ONSETS,
-            ("log_stream_duration_ms", "stream_rhythm_cos", "stream_rhythm_sin"),
-            ("stream_end_dx", "stream_residual_1_dx", "stream_residual_2_dx"),
-            ("log_banana_duration_ms",),
-        ),
         right_border=(
             "log_movement_distance",
             "movement_direction",
@@ -911,7 +881,6 @@ MODES = {
         columns=(*TIMING_COLUMNS, "x"),
         prepare=mania_objects,
         features=mania_features(),
-        groups=(ONSETS,),
         right_border=(*ONSETS, "onset_state"),
         strains={"stars": 1.0},
         mirror=SLOT_FIELDS,

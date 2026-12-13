@@ -16,7 +16,6 @@ from .components import (
     FeatureTokenizer,
     MaskedDepthwiseConv1d,
     MaskedLMHead,
-    PLRFeatureTokenizer,
     RMSNorm,
     token_positions,
 )
@@ -78,7 +77,6 @@ class EncoderConfig:
     local_conv_kernel: int = 0
     fp32_rope: bool = False
     drop_rhythm_phase: bool = False
-    tokenizer_type: str = "tanh"
     plr_frequencies: int = 16
     plr_sigma: float = 0.10
 
@@ -103,24 +101,14 @@ class BobertEncoder(nn.Module):
         self.use_flash = use_flash
         self.max_seq_len = config.max_seq_len
         self.excluded_features = excluded_features(self.mode, config.drop_rhythm_phase)
-        if config.tokenizer_type == "plr":
-            self.tokenizer: FeatureTokenizer | PLRFeatureTokenizer = PLRFeatureTokenizer(
-                self.mode,
-                config.feature_token_dim,
-                config.d_model,
-                n_frequencies=config.plr_frequencies,
-                sigma=config.plr_sigma,
-                excluded=self.excluded_features,
-            )
-        elif config.tokenizer_type == "tanh":
-            self.tokenizer = FeatureTokenizer(
-                self.mode,
-                config.feature_token_dim,
-                config.d_model,
-                excluded=self.excluded_features,
-            )
-        else:
-            raise ValueError(f"Unknown tokenizer_type {config.tokenizer_type!r}")
+        self.tokenizer = FeatureTokenizer(
+            self.mode,
+            config.feature_token_dim,
+            config.d_model,
+            n_frequencies=config.plr_frequencies,
+            sigma=config.plr_sigma,
+            excluded=self.excluded_features,
+        )
         self.local_conv = (
             MaskedDepthwiseConv1d(config.d_model, config.local_conv_kernel)
             if config.local_conv_kernel > 0

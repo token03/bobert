@@ -21,7 +21,6 @@ model:
   local_conv_kernel: 5
   fp32_rope: true
   drop_rhythm_phase: true
-  tokenizer_type: plr
   plr_frequencies: 16
   plr_sigma: 0.10
 
