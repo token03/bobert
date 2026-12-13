@@ -16,11 +16,22 @@ from .components import (
     FeatureTokenizer,
     MaskedDepthwiseConv1d,
     MaskedLMHead,
+    PLRFeatureTokenizer,
     RMSNorm,
 )
 from .dataset import Packed, pack
-from .modes import MODES
+from .modes import MODES, Mode
 from .osu import parse_beatmap
+
+
+def excluded_features(mode: Mode, drop_rhythm_phase: bool) -> tuple[str, ...]:
+    if not drop_rhythm_phase:
+        return ()
+    return tuple(
+        name
+        for name in mode.continuous
+        if name.endswith("_rhythm_cos") or name.endswith("_rhythm_sin")
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +76,10 @@ class EncoderConfig:
     labels: list[str] = field(default_factory=list)
     local_conv_kernel: int = 0
     fp32_rope: bool = False
+    drop_rhythm_phase: bool = False
+    tokenizer_type: str = "tanh"
+    plr_frequencies: int = 16
+    plr_sigma: float = 0.10
 
 
 class BobertEncoder(nn.Module):
@@ -86,9 +101,25 @@ class BobertEncoder(nn.Module):
         self.global_attention_layers = set(config.global_attention_layers)
         self.use_flash = use_flash
         self.max_seq_len = config.max_seq_len
-        self.tokenizer = FeatureTokenizer(
-            self.mode, config.feature_token_dim, config.d_model
-        )
+        self.excluded_features = excluded_features(self.mode, config.drop_rhythm_phase)
+        if config.tokenizer_type == "plr":
+            self.tokenizer: FeatureTokenizer | PLRFeatureTokenizer = PLRFeatureTokenizer(
+                self.mode,
+                config.feature_token_dim,
+                config.d_model,
+                n_frequencies=config.plr_frequencies,
+                sigma=config.plr_sigma,
+                excluded=self.excluded_features,
+            )
+        elif config.tokenizer_type == "tanh":
+            self.tokenizer = FeatureTokenizer(
+                self.mode,
+                config.feature_token_dim,
+                config.d_model,
+                excluded=self.excluded_features,
+            )
+        else:
+            raise ValueError(f"Unknown tokenizer_type {config.tokenizer_type!r}")
         self.local_conv = (
             MaskedDepthwiseConv1d(config.d_model, config.local_conv_kernel)
             if config.local_conv_kernel > 0
@@ -395,7 +426,7 @@ class BobertForPretraining(nn.Module):
             ]
         )
         self.decoder_norm = RMSNorm(width)
-        self.mlm_head = MaskedLMHead(bert.mode, width)
+        self.mlm_head = MaskedLMHead(bert.mode, width, excluded=bert.excluded_features)
         self.strain_head = (
             nn.Linear(bert.d_model, len(bert.mode.strains)) if strain_weight > 0 else None
         )

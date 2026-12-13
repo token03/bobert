@@ -228,14 +228,21 @@ class PretrainCollate:
         return vectors
 
 
-def mlm_loss(mode: Mode, predictions, targets: torch.Tensor) -> torch.Tensor:
+def mlm_loss(
+    mode: Mode,
+    predictions,
+    targets: torch.Tensor,
+    excluded: tuple[str, ...] = (),
+) -> torch.Tensor:
+    excluded_set = set(excluded)
+    cont_names = [name for name in mode.continuous if name not in excluded_set]
     continuous = F.smooth_l1_loss(
         predictions[0],
-        targets[:, [mode.index[name] for name in mode.continuous]],
+        targets[:, [mode.index[name] for name in cont_names]],
         beta=0.5,
         reduction="none",
     )
-    loss = (continuous * mode.gate_mask(targets, mode.continuous)).sum()
+    loss = (continuous * mode.gate_mask(targets, cont_names)).sum()
     names = [name for name, _ in mode.categorical]
     active = mode.gate_mask(targets, names)
     for position, (name, logits) in enumerate(zip(names, predictions[1:])):
@@ -263,7 +270,7 @@ def pretraining_losses(
         crop_cu_seqlens=batch.get("crop_cu_seqlens"),
         crop_positions=batch.get("crop_positions"),
     )
-    mlm = mlm_loss(mode, predictions["mlm"], targets)
+    mlm = mlm_loss(mode, predictions["mlm"], targets, model.bert.excluded_features)
     contrast = predictions["contrast"]
     crop_contrast = predictions["crop_contrast"]
     total = (
@@ -334,31 +341,51 @@ def device_batch(batch: dict[str, Any], max_seq_len: int) -> dict[str, Any]:
 def normuon(model: BobertForPretraining, config: DictConfig) -> NorMuon:
     matrices = [p for p in model.bert.layers.parameters() if p.ndim >= 2]
     matrix_ids = {id(p) for p in matrices}
-    others = [p for p in model.parameters() if id(p) not in matrix_ids]
+    no_decay_params = [
+        p
+        for name, p in model.named_parameters()
+        if id(p) not in matrix_ids and name.endswith("frequencies")
+    ]
+    no_decay_ids = {id(p) for p in no_decay_params}
+    others = [
+        p
+        for p in model.parameters()
+        if id(p) not in matrix_ids and id(p) not in no_decay_ids
+    ]
     muon = {
         "algorithm": "normuon",
         "lr": float(config.muon_lr),
         "weight_decay": float(config.muon_wd),
     }
-    return NorMuon(
-        [
+    groups: list[dict[str, Any]] = [
+        {
+            **muon,
+            "params": [p for p in matrices if p.shape[0] >= p.shape[1]],
+            "adjust_lr": "spectral_norm",
+        },
+        {
+            **muon,
+            "params": [p for p in matrices if p.shape[0] < p.shape[1]],
+            "adjust_lr": None,
+        },
+        {
+            "params": others,
+            "algorithm": "adamw",
+            "lr": float(config.adamw_lr),
+            "weight_decay": float(config.adamw_wd),
+        },
+    ]
+    if no_decay_params:
+        groups.append(
             {
-                **muon,
-                "params": [p for p in matrices if p.shape[0] >= p.shape[1]],
-                "adjust_lr": "spectral_norm",
-            },
-            {
-                **muon,
-                "params": [p for p in matrices if p.shape[0] < p.shape[1]],
-                "adjust_lr": None,
-            },
-            {
-                "params": others,
+                "params": no_decay_params,
                 "algorithm": "adamw",
                 "lr": float(config.adamw_lr),
-                "weight_decay": float(config.adamw_wd),
-            },
-        ],
+                "weight_decay": 0.0,
+            }
+        )
+    return NorMuon(
+        groups,
         mu=0.95,
         muon_beta2=0.95,
         betas=tuple(config.adamw_betas),

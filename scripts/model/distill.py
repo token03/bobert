@@ -51,11 +51,19 @@ def main() -> int:
         store, DATA_DIR, config.data.seed, config.data.sample_size, config.data.val_size
     )
     teacher = BobertEncoder.from_pretrained(source.directory, DEVICE)
+    student_model_cfg = cast(
+        dict[str, Any], OmegaConf.to_container(config.model, resolve=True)
+    )
+    student_model_cfg.setdefault("drop_rhythm_phase", teacher.config.drop_rhythm_phase)
+    student_model_cfg.setdefault("tokenizer_type", teacher.config.tokenizer_type)
+    student_model_cfg.setdefault("plr_frequencies", teacher.config.plr_frequencies)
+    student_model_cfg.setdefault("plr_sigma", teacher.config.plr_sigma)
+    student_model_cfg["feature_token_dim"] = teacher.config.feature_token_dim
     student = BobertEncoder(
         EncoderConfig(
             mode=args.mode,
             max_seq_len=config.data.max_seq_len,
-            **cast(dict[str, Any], OmegaConf.to_container(config.model, resolve=True)),
+            **student_model_cfg,
         ),
         use_flash=True,
     )

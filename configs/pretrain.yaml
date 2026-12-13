@@ -17,9 +17,13 @@ model:
   local_attention_window: 128
   local_attention_block_size: 256
   global_attention_layers: [2, 5, 8, 11]
-  feature_token_dim: 16
+  feature_token_dim: 24
   local_conv_kernel: 5
   fp32_rope: true
+  drop_rhythm_phase: true
+  tokenizer_type: plr
+  plr_frequencies: 16
+  plr_sigma: 0.10
 
 training:
   compile: true
@@ -34,7 +38,7 @@ training:
   section_contrast_weight: 0.02
   strain_weight: 0.0
   obj_strain_weight: 0.5
-  tok_turn_weight: 0.25
+  tok_turn_weight: 0.15
   crop_contrast_weight: 0.3
   crop_projector: true
   crop_max_len: 192

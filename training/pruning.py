@@ -5,7 +5,7 @@ from typing import cast
 
 import torch
 
-from core.components import EncoderLayer
+from core.components import EncoderLayer, FeatureTokenizer, PLRFeatureTokenizer
 from core.dataset import Packed
 from core.model import BobertEncoder
 
@@ -108,8 +108,22 @@ def init_pruned_student(
 ) -> tuple[torch.Tensor, list[int]]:
     keep_dims = _top(importance["emb"], student.d_model)
     student_tokenizer, teacher_tokenizer = student.tokenizer, teacher.tokenizer
-    student_tokenizer.numeric_weight.copy_(teacher_tokenizer.numeric_weight)
-    student_tokenizer.numeric_bias.copy_(teacher_tokenizer.numeric_bias)
+    if isinstance(student_tokenizer, PLRFeatureTokenizer) and isinstance(
+        teacher_tokenizer, PLRFeatureTokenizer
+    ):
+        student_tokenizer.frequencies.copy_(teacher_tokenizer.frequencies)
+        student_tokenizer.plr_weight.copy_(teacher_tokenizer.plr_weight)
+        student_tokenizer.plr_bias.copy_(teacher_tokenizer.plr_bias)
+    elif isinstance(student_tokenizer, FeatureTokenizer) and isinstance(
+        teacher_tokenizer, FeatureTokenizer
+    ):
+        student_tokenizer.numeric_weight.copy_(teacher_tokenizer.numeric_weight)
+        student_tokenizer.numeric_bias.copy_(teacher_tokenizer.numeric_bias)
+    else:
+        raise TypeError(
+            f"Tokenizer mismatch: student={type(student_tokenizer).__name__}, "
+            f"teacher={type(teacher_tokenizer).__name__}"
+        )
     student_tokenizer.categorical_weight.copy_(teacher_tokenizer.categorical_weight)
     cast(torch.Tensor, student_tokenizer.normalization).copy_(
         cast(torch.Tensor, teacher_tokenizer.normalization)
