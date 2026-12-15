@@ -1015,7 +1015,7 @@ wheels = [
 [[package]]
 name = "parsecore"
 version = "1.0.1"
-source = { git = "https://github.com/token03/parsecore.git#1705bdd291c9f02b14895f16b2ff679f53b63227" }
+source = { git = "https://github.com/token03/parsecore.git#495b7f686c6aeaafa79c14f2ad66db9f27fe2e03" }
 dependencies = [
     { name = "requests" },
 ]

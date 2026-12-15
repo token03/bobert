@@ -68,6 +68,7 @@ packages = ["server", "training", "scripts", "core"]
 [tool.ruff.lint.per-file-ignores]
 "server/app.py" = ["E402"]
 "scripts/dataset/strains.py" = ["BLE001"]
+"scripts/dataset/object_strains.py" = ["BLE001"]
 
 [tool.uv]
 default-groups = ["train"]

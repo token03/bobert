@@ -17,17 +17,31 @@ from .modes import MODES
 
 MAGIC = b"BOBFEAT1"
 OBJECT_STRAIN_MAGIC = b"BOBSTRN1"
-OBJECT_STRAIN_FIELDS = (
-    "aim",
-    "slider",
-    "snap",
-    "agility",
-    "flow",
-    "tap",
-    "speed",
-    "rhythm",
-    "reading",
-)
+OBJECT_STRAIN_FIELDS: dict[str, tuple[str, ...]] = {
+    "std": (
+        "aim",
+        "slider",
+        "snap",
+        "agility",
+        "flow",
+        "tap",
+        "speed",
+        "rhythm",
+        "reading",
+    ),
+    "taiko": ("rhythm", "reading", "color", "stamina", "mono_stamina"),
+    "catch": ("movement", "distance", "anti_flow", "dash"),
+    "mania": (
+        "individual",
+        "overall",
+        "ln_overlap",
+        "jack",
+        "stream",
+        "chord",
+        "ln_density",
+        "hand_imbalance",
+    ),
+}
 FOOTER = struct.Struct("<Q8s")
 CODEC = pa.Codec("zstd", compression_level=3)
 
@@ -196,11 +210,11 @@ class ObjectStrainWriter:
         self,
         path: str | Path,
         mode: str = "std",
-        fields: Sequence[str] = OBJECT_STRAIN_FIELDS,
+        fields: Sequence[str] | None = None,
     ):
         self.path = Path(path)
         self.mode = mode
-        self.fields = tuple(fields)
+        self.fields = tuple(OBJECT_STRAIN_FIELDS[mode] if fields is None else fields)
         self.temporary = self.path.with_name(self.path.name + ".tmp")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.file = self.temporary.open("wb")

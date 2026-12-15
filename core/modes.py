@@ -679,7 +679,6 @@ class Mode:
     prepare: Prepare = field(repr=False)
     features: tuple[Feature, ...] = field(repr=False)
     right_border: tuple[str, ...]
-    strains: dict[str, float]
     flips: tuple[tuple[str, ...], ...] = ()
     mirror: tuple[str, ...] = ()
 
@@ -805,16 +804,6 @@ MODES = {
         prepare=std_objects,
         features=std_features(),
         right_border=(*JUMPS, *ONSETS, "incoming_motion_valid"),
-        strains={
-            "aim": 1.0,
-            "speed": 1.0,
-            "slider": 0.25,
-            "snap": 0.25,
-            "flow": 0.25,
-            "agility": 0.25,
-            "tap": 0.5,
-            "rhythm": 0.5,
-        },
         flips=(
             (
                 "norm_x",
@@ -840,7 +829,6 @@ MODES = {
         prepare=taiko_objects,
         features=taiko_features(),
         right_border=(*ONSETS, "onset_state"),
-        strains={"stars": 1.0},
     ),
     "catch": Mode(
         name="catch",
@@ -863,7 +851,6 @@ MODES = {
             *ONSETS,
             "incoming_state",
         ),
-        strains={"stars": 1.0},
         flips=(
             (
                 "norm_x",
@@ -882,7 +869,6 @@ MODES = {
         prepare=mania_objects,
         features=mania_features(),
         right_border=(*ONSETS, "onset_state"),
-        strains={"stars": 1.0},
         mirror=SLOT_FIELDS,
     ),
 }

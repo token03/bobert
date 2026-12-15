@@ -5,7 +5,11 @@ import torch
 from omegaconf import DictConfig, OmegaConf
 
 from core.artifacts import RunArtifacts
-from core.dataset import FeatureStore, feature_path
+from core.dataset import (
+    OBJECT_STRAIN_FIELDS,
+    FeatureStore,
+    feature_path,
+)
 from core.model import BobertEncoder, BobertForPretraining, EncoderConfig
 from core.modes import MODES
 from scripts.common.paths import DATA_DIR, FEATURES_DIR, PROJECT_ROOT, RUNS_DIR
@@ -48,12 +52,9 @@ def main() -> int:
             use_flash=True,
             activation_checkpointing=config.training.activation_checkpointing,
         ),
-        section_contrast_weight=float(config.training.section_contrast_weight),
-        strain_weight=float(config.training.get("strain_weight", 1.0)),
         crop_contrast_weight=float(config.training.get("crop_contrast_weight", 0.0)),
-        crop_projector=bool(config.training.get("crop_projector", True)),
-        crop_count=int(config.training.get("crop_count", 1)),
         obj_strain_weight=float(config.training.get("obj_strain_weight", 0.0)),
+        obj_strain_dim=len(OBJECT_STRAIN_FIELDS[args.mode]),
     )
     store = FeatureStore(feature_path(FEATURES_DIR, args.mode), args.mode)
     pretrain(model, store, config, DATA_DIR, artifacts.directory)

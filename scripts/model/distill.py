@@ -54,10 +54,9 @@ def main() -> int:
     student_model_cfg = cast(
         dict[str, Any], OmegaConf.to_container(config.model, resolve=True)
     )
-    student_model_cfg.setdefault("drop_rhythm_phase", teacher.config.drop_rhythm_phase)
-    student_model_cfg.setdefault("plr_frequencies", teacher.config.plr_frequencies)
-    student_model_cfg.setdefault("plr_sigma", teacher.config.plr_sigma)
     student_model_cfg["feature_token_dim"] = teacher.config.feature_token_dim
+    student_model_cfg["plr_frequencies"] = teacher.config.plr_frequencies
+    student_model_cfg["local_conv_kernel"] = teacher.config.local_conv_kernel
     student = BobertEncoder(
         EncoderConfig(
             mode=args.mode,

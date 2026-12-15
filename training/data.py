@@ -52,39 +52,33 @@ def split_positions(
     )
 
 
-def strain_targets(
+def eligible_positions(
     store: FeatureStore,
     strains_path: Path,
     max_seq_len: int,
     min_stars: float,
     max_stars: float,
-) -> tuple[np.ndarray, np.ndarray]:
+) -> np.ndarray:
     mode = MODES[store.mode]
-    targets = tuple(mode.strains)
     strains = (
         pl.scan_parquet(strains_path)
         .filter(
             (pl.col("mode_int") == mode.mode_int)
             & (pl.col("seq_len") <= max_seq_len)
             & pl.col("stars").is_between(min_stars, max_stars)
-            & pl.all_horizontal(
-                pl.col(name).is_finite() for name in dict.fromkeys(("stars", *targets))
-            )
+            & pl.col("stars").is_finite()
         )
-        .select("beatmap_id", *targets)
+        .select("beatmap_id")
     )
     frame = (
         pl.LazyFrame(
             {"beatmap_id": store.beatmap_ids, "position": np.arange(len(store))}
         )
-        .join(strains, on="beatmap_id", how="inner")
+        .join(strains, on="beatmap_id", how="semi")
         .sort("position")
         .collect()
     )
-    return (
-        frame["position"].to_numpy(),
-        frame.select(targets).to_numpy().astype(np.float32),
-    )
+    return frame["position"].to_numpy()
 
 
 def contrast_groups(beatmap_ids: np.ndarray, metadata_path: Path) -> np.ndarray:

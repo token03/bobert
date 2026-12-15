@@ -1,6 +1,6 @@
-from collections.abc import Collection
 import itertools
 import math
+from collections.abc import Collection
 from functools import lru_cache
 from typing import cast
 

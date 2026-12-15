@@ -22,7 +22,7 @@ from core.model import BobertForPretraining, configure_inductor
 from core.modes import Mode
 
 from .common import DEVICE, CsvLog, Trainer, with_warmup
-from .data import contrast_groups, split_positions, strain_targets
+from .data import contrast_groups, eligible_positions, split_positions
 
 
 @lru_cache(maxsize=8)
@@ -78,24 +78,20 @@ class PretrainCollate:
         self,
         mode: Mode,
         normalization: torch.Tensor,
-        strains: torch.Tensor | None,
         groups: np.ndarray,
         masking: DictConfig,
         obj_strain_stats: tuple[torch.Tensor, torch.Tensor] | None = None,
         crop_enabled: bool = False,
         crop_max_len: int = 192,
         crop_short_prob: float = 0.0,
-        crop_count: int = 1,
     ):
         self.mode = mode
         self.normalization = normalization
-        self.strains = strains
         self.groups = groups
         self.obj_strain_stats = obj_strain_stats
         self.crop_enabled = crop_enabled
         self.crop_max_len = int(crop_max_len)
         self.crop_short_prob = float(crop_short_prob)
-        self.crop_count = int(crop_count)
         self.ratio = float(masking.ratio)
         self.mean_span_length = float(masking.mean_span_length)
         self.border_columns = torch.tensor(
@@ -146,8 +142,6 @@ class PretrainCollate:
                 visible_lengths.cumsum(0, dtype=torch.int32), (1, 0)
             ),
         }
-        if self.strains is not None:
-            out["strain_targets"] = self.strains[list(indices)]
         if obj_list is not None and self.obj_strain_stats is not None:
             mean, std = self.obj_strain_stats
             dim = mean.shape[0]
@@ -165,9 +159,7 @@ class PretrainCollate:
             out["obj_strain_targets"] = all_obj[visible_idx]
             out["obj_strain_valid"] = all_valid[visible_idx]
         if self.crop_enabled:
-            crops = [
-                self._sample_crop(v) for _ in range(self.crop_count) for v in vectors
-            ]
+            crops = [self._sample_crop(v) for v in vectors]
             packed_crops = pack(crops, self.normalization)
             out["crop_vectors"] = packed_crops.vectors
             out["crop_cu_seqlens"] = packed_crops.cu_seqlens
@@ -230,31 +222,13 @@ def pretraining_losses(
         crop_positions=batch.get("crop_positions"),
     )
     mlm = mlm_loss(mode, predictions["mlm"], targets, model.bert.excluded_features)
-    contrast = predictions["contrast"]
     crop_contrast = predictions["crop_contrast"]
-    total = (
-        mlm
-        + model.section_contrast_weight * contrast
-        + model.crop_contrast_weight * crop_contrast
-    )
+    total = mlm + model.crop_contrast_weight * crop_contrast
     out: dict[str, torch.Tensor] = {
         "loss": total,
         "mlm": mlm,
-        "contrast": contrast,
         "crop_contrast": crop_contrast,
     }
-    if model.strain_weight > 0 and "strain" in predictions:
-        strain_by_target = F.smooth_l1_loss(
-            predictions["strain"], batch["strain_targets"], reduction="none"
-        ).mean(dim=0)
-        weights = torch.tensor(
-            list(mode.strains.values()), device=strain_by_target.device
-        )
-        strain = (strain_by_target * weights).sum()
-        out["strain"] = strain
-        out["loss"] = out["loss"] + model.strain_weight * strain
-        for name, loss in zip(mode.strains, strain_by_target.unbind()):
-            out[f"strain_{name}"] = loss
     if "obj_strain" in predictions and "obj_strain_targets" in batch:
         per_tok = F.smooth_l1_loss(
             predictions["obj_strain"].float(),
@@ -373,7 +347,7 @@ def pretrain(
 ) -> None:
     data, training = config.data, config.training
     mode = model.bert.mode
-    candidates, strains = strain_targets(
+    candidates = eligible_positions(
         store, data_dir / "strains.parquet", data.max_seq_len, data.min_sr, data.max_sr
     )
     train, val = split_positions(
@@ -384,11 +358,6 @@ def pretrain(
 
     train_maps = MapDataset(store, train, data.max_seq_len, augment=True)
     model.bert.tokenizer.normalization.copy_(mode.fit_stats(train_maps.vectors()))
-    normalized_strains: torch.Tensor | None = None
-    if model.strain_weight > 0:
-        train_strains = torch.from_numpy(strains[train_rows])
-        strain_mean, strain_std = train_strains.mean(0), train_strains.std(0, correction=0)
-        normalized_strains = (torch.from_numpy(strains) - strain_mean) / strain_std
     groups = contrast_groups(
         store.beatmap_ids[candidates], data_dir / "beatmaps.parquet"
     )
@@ -396,10 +365,7 @@ def pretrain(
     obj_strain_store: ObjectStrainStore | None = None
     obj_strain_stats: tuple[torch.Tensor, torch.Tensor] | None = None
     if model.obj_strain_weight > 0:
-        obj_path = Path(
-            training.get("obj_strain_path")
-            or (data_dir / f"{mode.name}_object_strains.bin")
-        )
+        obj_path = data_dir / f"{mode.name}_object_strains.bin"
         obj_strain_store = ObjectStrainStore(obj_path, mode.name)
         rng = np.random.default_rng(data.seed)
         sample_pos = rng.choice(train, size=min(4096, len(train)), replace=False)
@@ -420,14 +386,12 @@ def pretrain(
         collate = PretrainCollate(
             mode,
             model.bert.tokenizer.normalization.cpu(),
-            None if normalized_strains is None else normalized_strains[rows],
             groups[rows],
             training.masking,
             obj_strain_stats=obj_strain_stats,
             crop_enabled=model.crop_contrast_weight > 0,
             crop_max_len=int(training.get("crop_max_len", 192)),
             crop_short_prob=float(training.get("crop_short_prob", 0.0)),
-            crop_count=model.crop_count,
         )
         dataset = MapDataset(
             store, positions, data.max_seq_len, augment, obj_strains=obj_strain_store
@@ -440,7 +404,7 @@ def pretrain(
             shuffle=shuffle,
             seed=data.seed,
             workers=data.num_workers,
-            sort_by_length=not (shuffle and bool(training.get("random_packing", False))),
+            sort_by_length=not shuffle,
         )
 
     collate, train_loader = loader(train, train_rows, True, True)
