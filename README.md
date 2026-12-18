@@ -17,14 +17,14 @@ Each hit object is tokenized using an [FT-Transformer](https://arxiv.org/abs/210
 
 | Ruleset | Parameters | Layers / width | Indexed maps |
 | --- | ---: | --- | ---: |
-| osu!standard | 38.9M | 12 / 512 | 746k |
-| osu!taiko | 16.0M | 9 / 384 | 96k |
-| osu!catch | 7.2M | 9 / 256 | 25k |
-| osu!mania | 16.0M | 9 / 384 | 315k |
+| osu!standard | 39.1M | 12 / 512 | 746k |
+| osu!taiko | 19.6M | 6 / 512 | 96k |
+| osu!catch | 4.7M | 6 / 256 | 25k |
+| osu!mania | 29.4M | 9 / 512 | 315k |
 
-- **Pretraining**: Masked span reconstruction, contrastive learning across segments of the same map, and difficulty prediction using [parsecore](https://github.com/Apart-Studio/parsecore).
+- **Pretraining**: Masked span reconstruction, contrastive learning across segments of the same map, and per-object split difficulty prediction using [parsecore](https://github.com/Apart-Studio/parsecore).
 - **Adaptation**: A linear adapter trained on beatmaps that appear together in osu!collector and osu!stats collections.
-- **Distillation**: `v17-mini` (the served model) is pruned and distilled from `v17` down to 4.7M parameters (6 layers, 256-dim) so it can run fast on CPU.
+- **Distillation**: `v18-mini` (the served model) is pruned and distilled from `v18` down to 4.7M parameters (6 layers, 256-dim; `catch` is trained natively at that size) so it can run fast on CPU.
 
 ## Limitations
 
@@ -37,8 +37,8 @@ Each hit object is tokenized using an [FT-Transformer](https://arxiv.org/abs/210
 Download a release from [Hugging Face](https://huggingface.co/token03/bobert):
 
 ```sh
-uvx --from huggingface_hub hf download token03/bobert --revision v17-mini --local-dir runs/v17-mini
-mv runs/v17-mini/data/* data/ && ln -sfn v17-mini runs/current
+uvx --from huggingface_hub hf download token03/bobert --revision v18-mini --local-dir runs/v18-mini
+mv runs/v18-mini/data/* data/ && ln -sfn v18-mini runs/current
 ```
 
 Encode a beatmap in Python:

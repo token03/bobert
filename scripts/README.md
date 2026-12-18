@@ -28,9 +28,9 @@
 ## Releases
 
 ```sh
-uv run update v17-mini
-uv run publish v17-mini --tag v17-mini
-uv run deploy -v v17-mini
+uv run update v18-mini
+uv run publish v18-mini --tag v18-mini
+uv run deploy -v v18-mini
 ```
 
 ## Credentials
