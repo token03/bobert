@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections import deque
 from collections.abc import Callable, Collection, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
@@ -23,6 +24,7 @@ INT8_MAX = 127
 MIN_STEP = np.float16(1e-4)
 DENSITY_NEIGHBORS = 500
 DENSITY_WEIGHT = 0.3
+PREFETCHED_BATCHES = 4
 
 ChunkScorer = Callable[[np.ndarray, np.ndarray | None, np.ndarray], None]
 
@@ -268,8 +270,14 @@ def map_batches(
         Collate(model.tokenizer.normalization.cpu(), positions),
         max_tokens=batch_size * round(float(dataset.lengths().mean())),
     )
-    with torch.inference_mode():
-        for packed, batch_positions in loader:
+    batches = iter(loader)
+    with ThreadPoolExecutor(1) as pool, torch.inference_mode():
+        pending = deque(
+            pool.submit(next, batches, None) for _ in range(PREFETCHED_BATCHES)
+        )
+        while (batch := pending.popleft().result()) is not None:
+            pending.append(pool.submit(next, batches, None))
+            packed, batch_positions = batch
             yield packed.to(device), batch_positions
 
 
@@ -310,15 +318,17 @@ def embed(
     if not len(positions):
         return 0
     ids = np.empty(len(positions), dtype=np.int64)
-    vectors = np.empty((len(positions), fmt.dim), np.float32)
+    embeddings = torch.empty((len(positions), fmt.dim), device=device)
     saved = 0
     for batch, batch_positions in map_batches(
         model, store, positions, batch_size, device
     ):
         stop = saved + len(batch_positions)
         ids[saved:stop] = store.beatmap_ids[batch_positions]
-        vectors[saved:stop] = model.embed(batch).float().cpu().numpy()
+        embeddings[saved:stop] = model.embed(batch)
         saved = stop
+    vectors = embeddings.cpu().numpy()
+    del embeddings
     del model
     torch.cuda.empty_cache()
     packed = pack_embeddings(vectors, fmt)

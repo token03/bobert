@@ -55,6 +55,7 @@ class Trainer:
         steps: CsvLog,
         log_every: int = 50,
         grad_accum: int = 1,
+        scaler: torch.amp.GradScaler | None = None,
     ):
         self.modules = list(modules)
         self.parameters = [p for module in self.modules for p in module.parameters()]
@@ -64,6 +65,7 @@ class Trainer:
         self.steps = steps
         self.log_every = log_every
         self.grad_accum = grad_accum
+        self.scaler = scaler or torch.amp.GradScaler("cuda", enabled=False)
         self.step = 0
 
     def train_epoch(
@@ -81,7 +83,7 @@ class Trainer:
         count = 0
         for count, batch in enumerate(batches, start=1):
             losses = loss_fn(batch)
-            (losses["loss"] / self.grad_accum).backward()
+            self.scaler.scale(losses["loss"] / self.grad_accum).backward()
             for name, value in losses.items():
                 value = value.detach().float()
                 totals[name] = totals.get(name, 0.0) + value
@@ -89,8 +91,10 @@ class Trainer:
             window_batches += 1
             if count % self.grad_accum:
                 continue
+            self.scaler.unscale_(self.optimizer)
             grad_norm = nn.utils.clip_grad_norm_(self.parameters, self.grad_clip)
-            self.optimizer.step()
+            self.scaler.step(self.optimizer)
+            self.scaler.update()
             self.scheduler.step()
             self.optimizer.zero_grad(set_to_none=True)
             self.step += 1
@@ -139,6 +143,7 @@ class Trainer:
             "modules": [module.state_dict() for module in self.modules],
             "optimizer": self.optimizer.state_dict(),
             "scheduler": self.scheduler.state_dict(),
+            "scaler": self.scaler.state_dict(),
         }
 
     def save(self, path: Path, epoch: int) -> None:
@@ -152,5 +157,6 @@ class Trainer:
             module.load_state_dict(module_state)
         self.optimizer.load_state_dict(state["optimizer"])
         self.scheduler.load_state_dict(state["scheduler"])
+        self.scaler.load_state_dict(state["scaler"])
         self.step = state["step"]
         return state["epoch"] + 1

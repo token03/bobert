@@ -18,7 +18,7 @@ from core.dataset import (
     map_loader,
     pack,
 )
-from core.model import BobertForPretraining, configure_inductor
+from core.model import BobertForPretraining, configure_cuda
 from core.modes import Mode
 
 from .common import DEVICE, CsvLog, Trainer, with_warmup
@@ -163,7 +163,9 @@ class PretrainCollate:
             packed_crops = pack(crops, self.normalization)
             out["crop_vectors"] = packed_crops.vectors
             out["crop_cu_seqlens"] = packed_crops.cu_seqlens
-            out["crop_max_seqlen"] = packed_crops.max_seqlen
+            out["crop_positions"] = torch.cat(
+                [torch.arange(len(crop)) for crop in crops]
+            )
         return out
 
     def corrupt_borders(
@@ -251,12 +253,8 @@ def device_batch(batch: dict[str, Any], max_seq_len: int) -> dict[str, Any]:
     inputs["positions"] = torch.arange(batch["max_seqlen"], device=DEVICE)
     torch._dynamo.mark_dynamic(inputs["packed_vectors"], 0)
     torch._dynamo.mark_dynamic(inputs["positions"], 0, min=1, max=max_seq_len)
-    if "crop_max_seqlen" in batch:
-        inputs["crop_positions"] = torch.arange(batch["crop_max_seqlen"], device=DEVICE)
-        torch._dynamo.mark_dynamic(inputs["crop_vectors"], 0)
-        torch._dynamo.mark_dynamic(inputs["crop_positions"], 0, min=1, max=max_seq_len)
     for name, value in inputs.items():
-        if name not in ("packed_vectors", "positions", "crop_vectors", "crop_positions"):
+        if name not in ("packed_vectors", "positions"):
             torch._dynamo.maybe_mark_dynamic(value, 0)
     return inputs
 
@@ -413,12 +411,12 @@ def pretrain(
     model.to(DEVICE)
     step = pretraining_losses
     if training.compile:
-        configure_inductor()
+        configure_cuda()
         torch._dynamo.config.cache_size_limit = 64
         step = torch.compile(pretraining_losses)
 
     def losses(batch: dict[str, Any]) -> dict[str, torch.Tensor]:
-        with torch.autocast("cuda", torch.bfloat16):
+        with torch.autocast("cuda", torch.float16):
             return step(model, device_batch(batch, data.max_seq_len))
 
     optimizer = normuon(model, training.optimizer)
@@ -435,6 +433,7 @@ def pretrain(
         training.grad_clip,
         CsvLog(run_dir / "steps.csv"),
         grad_accum=training.grad_accum,
+        scaler=torch.amp.GradScaler("cuda", init_scale=2.0**13),
     )
     epochs = CsvLog(run_dir / "epochs.csv")
     checkpoint = run_dir / "checkpoint.pt"

@@ -2,7 +2,7 @@ import json
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Any, Self, cast
+from typing import Any, Self
 
 import numpy as np
 import torch
@@ -50,7 +50,9 @@ class EmbeddingAdapter(nn.Module):
         return F.normalize(self.proj(embeddings), dim=-1)
 
 
-def configure_inductor() -> None:
+def configure_cuda() -> None:
+    torch.backends.cuda.matmul.allow_fp16_accumulation = True
+    torch.cuda.memory._set_allocator_settings("expandable_segments:True")
     inductor = torch._inductor.config
     inductor.max_autotune_prune_choices_based_on_shared_mem = True
     inductor.autotune_num_choices_displayed = 0
@@ -175,7 +177,7 @@ class BobertEncoder(nn.Module):
         return bool(self.layer_means.any())
 
     def compile_encoder(self, mode: str = "default") -> None:
-        configure_inductor()
+        configure_cuda()
         torch._dynamo.config.cache_size_limit = 64
         self._tokenize = torch.compile(self._tokenize, mode=mode)
         self._encode = torch.compile(self._encode, mode=mode)
@@ -258,7 +260,9 @@ class BobertEncoder(nn.Module):
         global_tokens: list[torch.Tensor] | None = [] if keep_global_tokens else None
         device_type = packed_vectors.device.type
         with torch.autocast(
-            device_type, dtype=torch.bfloat16, enabled=device_type == "cuda"
+            device_type,
+            dtype=torch.bfloat16 if self.training else torch.float16,
+            enabled=device_type == "cuda",
         ):
             tokens = self._encode(
                 self._tokenize(packed_vectors, cu_seqlens),
@@ -387,16 +391,25 @@ class BobertForPretraining(nn.Module):
         crop_cu_seqlens: torch.Tensor | None = None,
         crop_positions: torch.Tensor | None = None,
     ):
+        vectors = packed_vectors[visible_idx]
+        rotary_indices = visible_positions
+        cu_visible = visible_cu_seqlens
+        if self.crop_proj is not None:
+            assert crop_vectors is not None
+            assert crop_positions is not None and crop_cu_seqlens is not None
+            vectors = torch.cat((vectors, crop_vectors))
+            rotary_indices = torch.cat((visible_positions, crop_positions))
+            cu_visible = torch.cat(
+                (visible_cu_seqlens, crop_cu_seqlens[1:] + visible_cu_seqlens[-1])
+            )
         global_embeddings: list[torch.Tensor] = []
         encoded = self.bert._encode(
-            self.bert._tokenize(
-                packed_vectors[visible_idx], visible_cu_seqlens, visible_positions
-            ),
-            visible_cu_seqlens,
+            self.bert._tokenize(vectors, cu_visible, rotary_indices),
+            cu_visible,
             positions,
             global_embeddings=global_embeddings,
-            rotary_indices=visible_positions,
-        )
+            rotary_indices=rotary_indices,
+        )[: visible_idx.shape[0]]
         full = (
             self.decoder_mask.to(encoded.dtype).expand(len(packed_vectors), -1).clone()
         )
@@ -412,19 +425,8 @@ class BobertForPretraining(nn.Module):
         pooled = torch.stack(global_embeddings).mean(0)
 
         crop_contrast = torch.zeros((), device=pooled.device, dtype=torch.float32)
-        if self.crop_proj is not None and crop_vectors is not None:
-            assert crop_cu_seqlens is not None and crop_positions is not None
-            crop_globals: list[torch.Tensor] = []
-            self.bert._encode(
-                self.bert._tokenize(crop_vectors, crop_cu_seqlens),
-                crop_cu_seqlens,
-                crop_positions,
-                global_embeddings=crop_globals,
-            )
-            crop_pooled = torch.stack(crop_globals).mean(0)
-            proj_dtype = cast(nn.Linear, self.crop_proj[0]).weight.dtype
-            z_full = self.crop_proj(pooled.to(proj_dtype))
-            z_crop = self.crop_proj(crop_pooled.to(proj_dtype))
+        if self.crop_proj is not None:
+            z_full, z_crop = self.crop_proj(pooled).chunk(2)
             crop_contrast = self._contrast_loss(z_full, z_crop, contrast_groups, tau=0.1)
 
         out: dict[str, Any] = {
