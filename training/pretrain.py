@@ -409,11 +409,9 @@ def pretrain(
     _, val_loader = loader(val, val_rows, False, False)
 
     model.to(DEVICE)
-    step = pretraining_losses
-    if training.compile:
-        configure_cuda()
-        torch._dynamo.config.cache_size_limit = 64
-        step = torch.compile(pretraining_losses)
+    configure_cuda()
+    torch._dynamo.config.cache_size_limit = 64
+    step = torch.compile(pretraining_losses)
 
     def losses(batch: dict[str, Any]) -> dict[str, torch.Tensor]:
         with torch.autocast("cuda", torch.float16):
@@ -433,7 +431,6 @@ def pretrain(
         training.grad_clip,
         CsvLog(run_dir / "steps.csv"),
         grad_accum=training.grad_accum,
-        scaler=torch.amp.GradScaler("cuda", init_scale=2.0**13),
     )
     epochs = CsvLog(run_dir / "epochs.csv")
     checkpoint = run_dir / "checkpoint.pt"

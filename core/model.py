@@ -260,9 +260,7 @@ class BobertEncoder(nn.Module):
         global_tokens: list[torch.Tensor] | None = [] if keep_global_tokens else None
         device_type = packed_vectors.device.type
         with torch.autocast(
-            device_type,
-            dtype=torch.bfloat16 if self.training else torch.float16,
-            enabled=device_type == "cuda",
+            device_type, dtype=torch.float16, enabled=device_type == "cuda"
         ):
             tokens = self._encode(
                 self._tokenize(packed_vectors, cu_seqlens),

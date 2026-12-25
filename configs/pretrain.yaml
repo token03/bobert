@@ -22,7 +22,6 @@ model:
   plr_frequencies: 16
 
 training:
-  compile: true
   activation_checkpointing: false
   epochs: 25
   batch_size: 64

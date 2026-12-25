@@ -141,7 +141,7 @@ def adapter_losses(
     pairs = torch.from_numpy(graph.pairs[indices]).to(DEVICE)
     anchor, positive = corpus[pairs[:, 0]], corpus[pairs[:, 1]]
     positive_mask, weights = batch_relations(graph, indices)
-    with torch.autocast("cuda", torch.bfloat16):
+    with torch.autocast("cuda", torch.float16):
         adapted_anchor, adapted_positive = adapter(anchor), adapter(positive)
         scores = adapted_anchor @ adapted_positive.T / config.temperature
         contrastive = 0.5 * (
@@ -243,7 +243,7 @@ def adapt(
     run_dir: Path,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     steps = CsvLog(run_dir / "adapt_steps.csv")
-    corpus = torch.from_numpy(embeddings).to(DEVICE, torch.bfloat16)
+    corpus = torch.from_numpy(embeddings).to(DEVICE, torch.float16)
     phase = config.collections
     graph = sample_pairs(collections, phase, phase.pair_seed)
     adapter = train_adapter(corpus, graph, phase, config.seed, 1, steps)
@@ -258,7 +258,7 @@ def adapt(
         phase = config.mined
         calibrated = unit_rows(embeddings @ weight.T)
         mined_graph = sample_pairs(mined, phase, phase.pair_seed)
-        corpus = torch.from_numpy(calibrated).to(DEVICE, torch.bfloat16)
+        corpus = torch.from_numpy(calibrated).to(DEVICE, torch.float16)
         mined_adapter = train_adapter(corpus, mined_graph, phase, config.seed, 2, steps)
         raw = mined_adapter.proj.weight.detach().float().cpu().numpy()
         blend = (1.0 - phase.blend) * np.eye(

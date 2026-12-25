@@ -205,9 +205,8 @@ def distill(
     )
     student.to(DEVICE)
     teacher.requires_grad_(False).eval()
-    if training.compile:
-        student.compile_encoder()
-        teacher.compile_encoder()
+    student.compile_encoder()
+    teacher.compile_encoder()
     distiller = Distiller(teacher, student, basis, targets, keep_dims, teacher_taps)
 
     val_loader = loader(val, training.max_tokens_online, False, False)

@@ -55,7 +55,6 @@ class Trainer:
         steps: CsvLog,
         log_every: int = 50,
         grad_accum: int = 1,
-        scaler: torch.amp.GradScaler | None = None,
     ):
         self.modules = list(modules)
         self.parameters = [p for module in self.modules for p in module.parameters()]
@@ -65,7 +64,7 @@ class Trainer:
         self.steps = steps
         self.log_every = log_every
         self.grad_accum = grad_accum
-        self.scaler = scaler or torch.amp.GradScaler("cuda", enabled=False)
+        self.scaler = torch.amp.GradScaler("cuda", init_scale=2.0**13)
         self.step = 0
 
     def train_epoch(
