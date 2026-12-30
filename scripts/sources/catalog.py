@@ -1,4 +1,5 @@
-from datetime import datetime
+from collections.abc import Collection
+from datetime import UTC, datetime
 
 import httpx
 import pandas as pd
@@ -105,12 +106,39 @@ def write_catalog(catalog: pd.DataFrame) -> None:
     )
 
 
-def refresh_metadata(ids: set[int]) -> None:
+def deleted_maps() -> set[int]:
+    catalog = pd.read_parquet(BEATMAPS_PATH, columns=["id", "deleted_at"])
+    return set(catalog.loc[catalog["deleted_at"].notna(), "id"])
+
+
+def refresh(catalog: pd.DataFrame, label: str, ids: set[int]) -> pd.DataFrame:
+    if not ids:
+        return catalog
+    records = lookup(label, sorted(ids))
+    catalog = upsert(catalog, list(records.values()))
+    deleted = catalog["id"].isin(ids - records.keys()) & catalog["deleted_at"].isna()
+    catalog.loc[deleted, "deleted_at"] = str(datetime.now(UTC))
+    print(
+        f"Refreshed metadata for {len(records):,} of {len(ids):,} maps, "
+        f"{deleted.sum():,} newly deleted",
+        flush=True,
+    )
+    return catalog
+
+
+def unsettled_siblings(catalog: pd.DataFrame) -> set[int]:
+    settled = catalog["status"].isin(SETTLED_STATUSES)
+    in_settled_set = catalog["beatmapset_id"].isin(
+        catalog.loc[settled, "beatmapset_id"]
+    )
+    return set(
+        catalog.loc[in_settled_set & ~settled & catalog["deleted_at"].isna(), "id"]
+    )
+
+
+def refresh_metadata(ids: Collection[int] = ()) -> None:
     catalog = pd.read_parquet(BEATMAPS_PATH)
-    settled = set(catalog.loc[catalog["status"].isin(SETTLED_STATUSES), "id"])
-    unsettled = sorted(ids - settled)
-    if not unsettled:
-        return
-    records = lookup("Archive metadata", unsettled)
-    write_catalog(upsert(catalog, list(records.values())))
-    print(f"Refreshed metadata for {len(records):,} of {len(unsettled):,} maps")
+    settled = catalog.loc[catalog["status"].isin(SETTLED_STATUSES), "id"]
+    catalog = refresh(catalog, "Archive metadata", set(ids) - set(settled))
+    catalog = refresh(catalog, "Sibling metadata", unsettled_siblings(catalog))
+    write_catalog(catalog)

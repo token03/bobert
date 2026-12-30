@@ -287,6 +287,7 @@ def embed(
     device: torch.device,
     dtype: QuantDType | None = None,
     refresh: Collection[int] = (),
+    excluded: Collection[int] = (),
     batch_size: int = 64,
     calibration_maps: int = 100_000,
 ) -> int:
@@ -311,11 +312,17 @@ def embed(
         model.save_pretrained(artifacts.directory)
 
     embedded = existing.ids if existing else np.empty(0, dtype=np.int64)
+    excluded_ids = np.fromiter(excluded, dtype=np.int64)
     pending = ~np.isin(store.beatmap_ids, embedded) | np.isin(
         store.beatmap_ids, np.fromiter(refresh, dtype=np.int64)
     )
-    positions = np.flatnonzero(pending)
+    positions = np.flatnonzero(pending & ~np.isin(store.beatmap_ids, excluded_ids))
+    replaced = np.union1d(store.beatmap_ids[positions], excluded_ids)
+    kept = np.flatnonzero(~np.isin(embedded, replaced))
     if not len(positions):
+        if existing is not None and len(kept) < len(embedded):
+            packed = existing.packed.take(kept)
+            write_embeddings(artifacts, embedded[kept], packed, device)
         return 0
     ids = np.empty(len(positions), dtype=np.int64)
     embeddings = torch.empty((len(positions), fmt.dim), device=device)
@@ -333,8 +340,7 @@ def embed(
     torch.cuda.empty_cache()
     packed = pack_embeddings(vectors, fmt)
     if existing is not None:
-        kept = np.flatnonzero(~np.isin(existing.ids, ids))
-        ids = np.concatenate([existing.ids[kept], ids])
+        ids = np.concatenate([embedded[kept], ids])
         packed = existing.packed.take(kept).concat(packed)
     write_embeddings(artifacts, ids, packed, device)
     return saved

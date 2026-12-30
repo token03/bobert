@@ -14,7 +14,7 @@ from scripts.dataset.features import build_features
 from scripts.dataset.strains import build_strains
 from scripts.search_catalog import build_search
 from scripts.sources.beatconnect import sync
-from scripts.sources.catalog import refresh_metadata
+from scripts.sources.catalog import deleted_maps, refresh_metadata
 from scripts.sources.files import download, import_archive, latest_archive, stale_maps
 
 
@@ -35,10 +35,17 @@ def rebuild_run(
     build_features(list(MODES), refresh=refresh)
     step("Calculating strains")
     build_strains(refresh)
+    excluded = deleted_maps()
     for mode, artifacts in modes.items():
         step(f"Embedding {mode}")
         store = FeatureStore(feature_path(FEATURES_DIR, mode), mode)
-        saved = embed(artifacts, store, torch.device("cuda"), refresh=refresh)
+        saved = embed(
+            artifacts,
+            store,
+            torch.device("cuda"),
+            refresh=refresh,
+            excluded=excluded,
+        )
         print(f"Embedded {saved:,} maps", flush=True)
     step("Building search")
     build_search(run)
@@ -48,6 +55,7 @@ def main() -> None:
     parser = version_parser(
         "Add the ranked and loved maps from an osu! archive that are not stored yet, "
         "fetch metadata for archive maps not yet ranked or loved in the catalog, "
+        "mark difficulties deleted from ranked and loved sets, "
         "extend features and strains, embed them and rebuild the search files"
     )
     parser.add_argument(
@@ -79,6 +87,7 @@ def sync_maps() -> None:
     modes = run_modes(run)
     step("Syncing metadata")
     changed = sync(args.since)
+    refresh_metadata()
     step("Downloading maps")
     rebuild_run(run, modes, download(stale_maps(changed)))
 

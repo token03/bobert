@@ -1,6 +1,7 @@
 import argparse
 from typing import Any, cast
 
+import numpy as np
 import torch
 from omegaconf import DictConfig, OmegaConf
 
@@ -10,6 +11,7 @@ from core.index import DTYPES, embed, read_index
 from core.model import BobertEncoder, EncoderConfig
 from core.modes import MODES
 from scripts.common.paths import DATA_DIR, FEATURES_DIR, PROJECT_ROOT, RUNS_DIR
+from scripts.sources.catalog import deleted_maps
 from training.common import DEVICE
 from training.data import split_positions
 from training.distill import distill
@@ -45,10 +47,20 @@ def main() -> int:
     torch.set_float32_matmul_precision("high")
     store = FeatureStore(feature_path(FEATURES_DIR, args.mode), args.mode)
     index = read_index(source)
-    teacher_vectors = index.vectors(index.rows(store.beatmap_ids))
+    deleted = deleted_maps()
+    candidates = np.flatnonzero(~np.isin(store.beatmap_ids, list(deleted)))
+    teacher_vectors = np.zeros((len(store), index.format.dim), dtype=np.float32)
+    teacher_vectors[candidates] = index.vectors(
+        index.rows(store.beatmap_ids[candidates])
+    )
     del index
     train, val = split_positions(
-        store, DATA_DIR, config.data.seed, config.data.sample_size, config.data.val_size
+        store,
+        DATA_DIR,
+        config.data.seed,
+        config.data.sample_size,
+        config.data.val_size,
+        candidates,
     )
     teacher = BobertEncoder.from_pretrained(source.directory, DEVICE)
     student_model_cfg = cast(
@@ -72,7 +84,7 @@ def main() -> int:
     del teacher, student, teacher_vectors
     torch.cuda.empty_cache()
     if args.embed:
-        embed(target, store, DEVICE, args.dtype)
+        embed(target, store, DEVICE, args.dtype, excluded=deleted)
     return 0
 
 
