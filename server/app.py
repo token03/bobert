@@ -31,7 +31,8 @@ import uvicorn
 torch.set_num_threads(THREAD_COUNT)
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
@@ -417,12 +418,14 @@ async def my_groups(
 
 
 @app.get("/api/search/{mode}")
-def search_catalog(mode: ModeName) -> FileResponse:
-    return FileResponse(
-        get_runtime(mode).artifacts.search,
-        media_type="application/octet-stream",
-        headers={"Content-Encoding": "br", "Cache-Control": "no-cache"},
-    )
+def search_catalog(request: Request, mode: ModeName) -> Response:
+    path = get_runtime(mode).artifacts.search
+    response = StaticFiles().file_response(path, path.stat(), request.scope)
+    response.headers["Cache-Control"] = "no-cache"
+    if response.status_code == 200:
+        response.headers["Content-Type"] = "application/octet-stream"
+        response.headers["Content-Encoding"] = "br"
+    return response
 
 
 @app.get("/api/recommend", response_model=DefaultRecommendResponse)
