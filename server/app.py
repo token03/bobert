@@ -31,6 +31,7 @@ import uvicorn
 torch.set_num_threads(THREAD_COUNT)
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
@@ -318,6 +319,7 @@ app = FastAPI(
     redoc_url="/api/redoc",
     swagger_ui_oauth2_redirect_url="/api/docs/oauth2-redirect",
 )
+app.add_middleware(GZipMiddleware, compresslevel=5)
 app.add_middleware(RequestLoggingMiddleware)
 
 
