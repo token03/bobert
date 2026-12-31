@@ -41,6 +41,7 @@ CACHE_DB = Path(os.getenv("BOBERT_CACHE_DB", "/app/cache/runtime.sqlite"))
 BEATMAPS_PATH = DATA_DIR / "beatmaps.parquet"
 STRAINS_PATH = DATA_DIR / "strains.parquet"
 FILTERED_SCORE_THRESHOLD = 0.1
+SHORTLIST_ROWS_PER_SET = 16
 COPY_SIMILARITY = 0.99
 COPY_CANDIDATES = 50
 DEFAULT_COUNTS = (15, 40, 30, 15)
@@ -139,7 +140,6 @@ class Candidates:
     scorer: Scorer
     metadata: pl.DataFrame
     set_ids: np.ndarray
-    set_groups: np.ndarray
     filter_values: dict[str, np.ndarray]
     status_groups: dict[str, np.ndarray]
     release_dates: np.ndarray
@@ -171,7 +171,6 @@ class Candidates:
             scorer=scorer,
             metadata=metadata,
             set_ids=set_ids,
-            set_groups=np.unique(set_ids, return_inverse=True)[1],
             filter_values={
                 column: columns[column].to_numpy() for column in FILTER_RANGES
             },
@@ -217,17 +216,18 @@ class Candidates:
         else:
             scores = self.scorer(self.embeddings, query, rows)
         scores += self.penalties[rows]
-        groups = self.set_groups[rows]
-        best = np.full(self.set_groups.max(initial=0) + 1, -np.inf, dtype=np.float32)
-        np.maximum.at(best, groups, scores)
-        available = np.flatnonzero(np.isfinite(best))
-        if count < len(available):
-            available = available[np.argpartition(best[available], -count)[-count:]]
-        top = available[np.argsort(best[available])[::-1]]
-        winners = np.full(len(best), -1, dtype=np.int64)
-        winning = np.isin(groups, top) & (scores == best[groups])
-        np.maximum.at(winners, groups[winning], rows[winning])
-        return winners[top], best[top]
+        size = count * SHORTLIST_ROWS_PER_SET
+        while size < len(rows):
+            shortlist = np.argpartition(scores, -size)[-size:]
+            if len(np.unique(self.set_ids[rows[shortlist]])) >= count:
+                rows, scores = rows[shortlist], scores[shortlist]
+                break
+            size *= 4
+        order = np.lexsort((rows, scores))[::-1]
+        rows, scores = rows[order], scores[order]
+        _, first_of_set = np.unique(self.set_ids[rows], return_index=True)
+        best = np.sort(first_of_set)[:count]
+        return rows[best], scores[best]
 
 
 def mean_embedding(embeddings: list[np.ndarray]) -> np.ndarray:
