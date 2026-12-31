@@ -45,6 +45,6 @@ export function buildRecommendRequest(search: RecommendSearch, beatmapIds: numbe
     beatmap_ids: beatmapIds,
     top_k: topK,
     filters,
-    distinct: false,
+    distinct: true,
   }
 }

@@ -48,7 +48,6 @@ from server.runtime import (
     CACHE_DB,
     Runtime,
     RuntimeRegistry,
-    mean_embedding,
     metadata_complete,
     metadata_mode,
 )
@@ -518,11 +517,10 @@ async def recommend(request: Request, payload: RecommendRequest) -> dict[str, An
     sources = await asyncio.gather(
         *(load_source(beatmap_id) for beatmap_id in beatmap_ids)
     )
-    embedding = mean_embedding([source[1] for source in sources])
     results = await run_in_threadpool(
         runtime.search,
         beatmap_ids,
-        embedding,
+        [source[1] for source in sources],
         [source[2] for source in sources],
         payload.top_k,
         payload.filters,

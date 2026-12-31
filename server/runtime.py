@@ -41,7 +41,7 @@ CACHE_DB = Path(os.getenv("BOBERT_CACHE_DB", "/app/cache/runtime.sqlite"))
 BEATMAPS_PATH = DATA_DIR / "beatmaps.parquet"
 STRAINS_PATH = DATA_DIR / "strains.parquet"
 FILTERED_SCORE_THRESHOLD = 0.1
-COPY_SIMILARITY = 0.95
+COPY_SIMILARITY = 0.99
 COPY_CANDIDATES = 50
 DEFAULT_COUNTS = (15, 40, 30, 15)
 DEFAULT_ERA_STARTS = (2018, 2021, 2023)
@@ -604,7 +604,7 @@ class Runtime:
     def search(
         self,
         source_ids: list[int],
-        query_embedding: np.ndarray,
+        source_embeddings: list[np.ndarray],
         source_metadata: list[dict[str, Any]],
         top_k: int,
         filters: Any,
@@ -613,6 +613,7 @@ class Runtime:
     ) -> list[dict[str, Any]]:
         if top_k <= 0:
             raise ValueError("top_k must be positive")
+        query_embedding = mean_embedding(source_embeddings)
         wanted = offset + top_k
         source_set_ids = [
             beatmapset_id
@@ -637,9 +638,15 @@ class Runtime:
             ranked = np.array(
                 [candidates.status_groups["ranked"][row] for _, candidates, row in hits]
             )
+            ids = np.array([candidates.ids[row] for _, candidates, row in hits])
             hits = [
                 hits[i]
-                for i in distinct_positions(query_embedding, vectors, ranked, wanted)
+                for i in distinct_positions(
+                    np.stack(source_embeddings),
+                    vectors,
+                    np.lexsort((ids, ~ranked)),
+                    wanted,
+                )
             ]
 
         results = []
@@ -653,15 +660,15 @@ class Runtime:
 
 
 def distinct_positions(
-    query_embedding: np.ndarray,
+    sources: np.ndarray,
     embeddings: np.ndarray,
-    ranked: np.ndarray,
+    priority: np.ndarray,
     top_k: int,
 ) -> list[int]:
-    copies_query = embeddings @ query_embedding >= COPY_SIMILARITY
+    copies_source = (embeddings @ sources.T).max(axis=1) >= COPY_SIMILARITY
     kept: list[int] = []
-    for position in sorted(range(len(embeddings)), key=lambda i: not ranked[i]):
-        if copies_query[position]:
+    for position in priority.tolist():
+        if copies_source[position]:
             continue
         if kept and (embeddings[kept] @ embeddings[position]).max() >= COPY_SIMILARITY:
             continue
