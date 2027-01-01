@@ -23,6 +23,7 @@ data/col/*
 cache/*
 
 runs/
+backups/
 *.pth
 *.pt
 *.ckpt

@@ -34,6 +34,8 @@ uv run publish v18-mini --tag v18-mini
 uv run deploy -v v18-mini
 ```
 
+`deploy` adds the outgoing containers' logs to `backups/server.log.gz` on the server, which keeps the newest 100 MB of text.
+
 ## Credentials
 
 | Consumer | `.env` keys |
