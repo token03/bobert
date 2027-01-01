@@ -85,6 +85,7 @@
   grid-template-columns: calc(var(--cover-size) + var(--card-overlap)) minmax(0, 1fr);
   height: var(--result-card-height);
   min-height: 0;
+  content-visibility: auto;
 }
 
 .beatmap-card-result {

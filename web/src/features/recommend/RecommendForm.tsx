@@ -20,19 +20,21 @@ import styles from './RecommendForm.module.css'
 
 type RecommendFormProps = {
   search: RecommendSearch
-  mods: ModCombo | undefined
+  mods: ModCombo
+  showMatch: boolean
   playedPp: readonly number[] | undefined
   sources: BeatmapMetadata[]
   unavailableBeatmapId: number | null
   actions: ReactNode
-  onModsChange: (mods: ModCombo | undefined) => void
+  onModsChange: (mods: ModCombo) => void
+  onShowMatchChange: (showMatch: boolean) => void
   onFiltersChange: (search: RecommendSearch) => void
   onBeatmapsChange: (search: RecommendSearch) => void
   onSubmit: (search: RecommendSearch) => void
   onReset: (search: RecommendSearch) => void
 }
 
-export function RecommendForm({ search, mods, playedPp, sources, unavailableBeatmapId, actions, onModsChange, onFiltersChange, onBeatmapsChange, onSubmit, onReset }: RecommendFormProps) {
+export function RecommendForm({ search, mods, showMatch, playedPp, sources, unavailableBeatmapId, actions, onModsChange, onShowMatchChange, onFiltersChange, onBeatmapsChange, onSubmit, onReset }: RecommendFormProps) {
   const [beatmapDraft, setBeatmapDraft] = useState('')
   const [beatmapInputError, setBeatmapInputError] = useState<string | null>(null)
   const beatmapTokensRef = useRef<HTMLSpanElement>(null)
@@ -164,7 +166,7 @@ export function RecommendForm({ search, mods, playedPp, sources, unavailableBeat
           {actions}
         </div>
 
-        <FilterControls search={search} mods={mods} playedPp={playedPp} onModsChange={onModsChange} onFiltersChange={onFiltersChange} onReset={resetForm} />
+        <FilterControls search={search} mods={mods} showMatch={showMatch} playedPp={playedPp} onModsChange={onModsChange} onShowMatchChange={onShowMatchChange} onFiltersChange={onFiltersChange} onReset={resetForm} />
       </div>
     </form>
   )
@@ -172,18 +174,19 @@ export function RecommendForm({ search, mods, playedPp, sources, unavailableBeat
 
 type FilterControlsProps = {
   search: RecommendSearch
-  mods: ModCombo | undefined
+  mods: ModCombo
+  showMatch: boolean
   playedPp: readonly number[] | undefined
-  onModsChange: (mods: ModCombo | undefined) => void
+  onModsChange: (mods: ModCombo) => void
+  onShowMatchChange: (showMatch: boolean) => void
   onFiltersChange: (search: RecommendSearch) => void
   onReset: () => void
 }
 
-export function FilterControls({ search, mods, playedPp, onModsChange, onFiltersChange, onReset }: FilterControlsProps) {
-  const shownMods = mods ?? 'nm'
+export function FilterControls({ search, mods, showMatch, playedPp, onModsChange, onShowMatchChange, onFiltersChange, onReset }: FilterControlsProps) {
   const histograms = useQuery({
-    queryKey: ['histograms', search.mode, shownMods],
-    queryFn: () => fetchHistograms(search.mode, shownMods),
+    queryKey: ['histograms', search.mode, mods],
+    queryFn: () => fetchHistograms(search.mode, mods),
     placeholderData: keepPreviousData,
     staleTime: Infinity,
   })
@@ -218,7 +221,6 @@ export function FilterControls({ search, mods, playedPp, onModsChange, onFilters
               max={search[config.params[1]]}
               onValueCommit={(min, max) => onFiltersChange({
                 ...search,
-                ...(config.key === 'pp' ? { mods: shownMods } : null),
                 [config.params[0]]: min,
                 [config.params[1]]: max,
               })}
@@ -230,7 +232,10 @@ export function FilterControls({ search, mods, playedPp, onModsChange, onFilters
         <StatusFilter value={search.status} onValueCommit={(status) => onFiltersChange({ ...search, status })} />
       </div>
 
-      <ModSelector value={mods} onValueChange={onModsChange} />
+      <div className={styles['display-controls']}>
+        <button type="button" aria-pressed={showMatch} aria-label="match %" title="match %" onClick={() => onShowMatchChange(!showMatch)}>%</button>
+        <ModSelector value={mods} onValueChange={onModsChange} />
+      </div>
       <button className={styles['reset-button']} type="button" onClick={onReset}>reset</button>
     </div>
   )

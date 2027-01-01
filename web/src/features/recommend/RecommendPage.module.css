@@ -6,24 +6,6 @@
   padding: 0 var(--space-page) calc(var(--space-4xl) * 2);
 }
 
-.site-footer {
-  display: grid;
-  place-items: center;
-  margin-top: var(--space-5xl);
-  color: var(--text-faint);
-  font-size: var(--font-size-detail);
-  font-weight: var(--font-weight-bold);
-  letter-spacing: 0.04em;
-}
-
-.site-footer a {
-  color: var(--text-secondary);
-  text-decoration: none;
-}
-
-.site-footer a:hover {
-  color: var(--text);
-}
 .sticky-search-wrap {
   position: sticky;
   top: 0;
@@ -143,9 +125,14 @@
   display: grid;
 }
 
-.steps strong {
+.steps strong,
+.steps a {
   color: var(--text);
   font-weight: var(--font-weight-semibold);
+}
+
+.steps a {
+  text-underline-offset: 4px;
 }
 
 .steps svg {

@@ -28,14 +28,17 @@
   animation: loading-list-in 220ms ease-out;
 }
 
+.rate-limited {
+  margin: var(--space-2xl) 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-body);
+  text-align: center;
+}
+
 @keyframes loading-list-in {
   from {
     opacity: 0;
   }
-}
-
-.loading-result-card {
-  content-visibility: auto;
 }
 
 .loading-result-cover {

@@ -1,22 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { Tabs } from '@base-ui/react/tabs'
 import { GithubLogo, MagnifyingGlass, SignIn, SignOut, WarningCircle } from '@phosphor-icons/react'
-import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
+import { infiniteQueryOptions, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { AudioPreviewBar } from '../audio/AudioPreviewBar'
 import { useAudioPreview } from '../audio/useAudioPreview'
-import { fetchDefaultRecommendations, fetchMyGroups, fetchSession, logout, recommendBeatmaps, UnavailableBeatmapError } from '../../shared/api'
+import { fetchDefaultRecommendations, fetchMyGroups, fetchSession, logout, RateLimitError, recommendBeatmaps, retryWhenRateLimited, UnavailableBeatmapError } from '../../shared/api'
 import { parseBeatmapIds } from '../../shared/beatmapIds'
 import { copyText } from '../../shared/copy'
-import type { BeatmapMetadata, ModCombo } from '../../shared/types'
+import type { BeatmapMetadata, ModCombo, RecommendRequest } from '../../shared/types'
 import { avatarUrl, loginUrl, repositoryUrl, userUrl } from '../../shared/urls'
 import { modes, modeLabels } from '../../shared/types'
-import { buildRecommendRequest, clearFilters, defaultSearch, differOnlyInMods, modCombos, requestedMods, resultCount, selectedMods } from './filters'
+import { buildRecommendRequest, clearFilters, defaultSearch, differOnlyInMods, modCombos, firstPageSize, maxResults, nextPageSize, requestedMods, selectedMods } from './filters'
 import type { RecommendSearch } from './filters'
 import { PlayGroupTabs } from './PlayGroupTabs'
 import { RecommendForm } from './RecommendForm'
 import { SourceBeatmapCard } from './BeatmapCard'
-import { LoadingResultsList, ResultsList } from './ResultsList'
+import { LoadingResultsList, LoadMore, ResultsList } from './ResultsList'
 import cardStyles from './BeatmapCard.module.css'
 import listStyles from './ResultsList.module.css'
 import styles from './RecommendPage.module.css'
@@ -26,16 +26,31 @@ type HistoryMode = 'push' | 'replace'
 const staleTime = 5 * 60_000
 const randomSeed = () => Math.floor(Math.random() * 2 ** 31)
 
+function pageSize(offset: number) {
+  return offset === 0 ? firstPageSize : nextPageSize
+}
+
+function recommendationPages(request: RecommendRequest) {
+  return infiniteQueryOptions({
+    queryKey: ['recommendations', request] as const,
+    queryFn: async ({ pageParam: offset, signal }) => ({ request, ...await recommendBeatmaps({ ...request, offset, top_k: pageSize(offset) }, signal) }),
+    initialPageParam: 0,
+    getNextPageParam: ({ results }, _pages, offset) => {
+      const next = offset + pageSize(offset)
+      return results.length === pageSize(offset) && next + nextPageSize <= maxResults ? next : undefined
+    },
+    staleTime,
+    ...retryWhenRateLimited,
+    refetchOnReconnect: false,
+  })
+}
+
 function recommendationOptions(search: RecommendSearch) {
   const beatmapIds = parseBeatmapIds(search.beatmap)
-  const request = buildRecommendRequest(search, beatmapIds ?? [])
-  return queryOptions({
-    queryKey: ['recommendations', request] as const,
-    queryFn: async ({ signal }) => ({ request, ...await recommendBeatmaps(request, signal) }),
+  return infiniteQueryOptions({
+    ...recommendationPages(buildRecommendRequest(search, beatmapIds ?? [])),
     enabled: beatmapIds !== null,
-    staleTime,
-    retry: false,
-    placeholderData: (previous) => previous?.request.mode === search.mode ? previous : undefined,
+    placeholderData: (previous) => previous?.pages[0].request.mode === search.mode ? previous : undefined,
   })
 }
 
@@ -51,14 +66,14 @@ export function RecommendPage() {
   const [seed, setSeed] = useState(randomSeed)
   const audio = useAudioPreview({ onError: console.error })
   const beatmapIds = parseBeatmapIds(search.beatmap)
-  const recommend = useQuery(recommendationOptions(search))
+  const recommend = useInfiniteQuery(recommendationOptions(search))
   const session = useQuery({ queryKey: ['session'], queryFn: fetchSession, staleTime: Infinity })
   const groups = useQuery({
     queryKey: ['groups', search.mode],
     queryFn: ({ signal }) => fetchMyGroups(search.mode, signal),
     enabled: Boolean(session.data),
     staleTime,
-    retry: false,
+    ...retryWhenRateLimited,
   })
   const playSources = new Map(groups.data?.sources.map((beatmap) => [beatmap.beatmap_id, beatmap]))
   const playGroups = (groups.data?.groups ?? []).map(({ label, mods, beatmap_ids: ids }) => ({ label, mods, beatmaps: ids.map((id) => playSources.get(id)!) }))
@@ -66,17 +81,17 @@ export function RecommendPage() {
   const groupMods = beatmapIds === null ? modCombos.find((mods) => mods === group?.mods) : undefined
   const mods = selectedMods(search, groupMods)
   const groupIds = group?.beatmaps.map((beatmap) => beatmap.beatmap_id)
-  const playedSets = new Set([...playSources.values()].map((beatmap) => beatmap.beatmapset_id))
   const headerPending = session.isPending || (Boolean(session.data) && groups.isPending)
   const awaitingGroups = search.group !== 'random' && headerPending
-  const groupRequest = buildRecommendRequest(search, groupIds ?? [], groupMods, resultCount + playedSets.size)
-  const personal = useQuery({
-    queryKey: ['recommendations', 'group', groupRequest] as const,
-    queryFn: ({ signal }) => recommendBeatmaps(groupRequest, signal),
+  const hasPpFilter = search.minPp !== undefined || search.maxPp !== undefined
+  const browsesForPp = beatmapIds === null && (group !== undefined || awaitingGroups || search.mods !== undefined)
+  const matchByDefault = !hasPpFilter && !browsesForPp
+  const showMatch = search.match ?? matchByDefault
+  const groupRequest = buildRecommendRequest(search, groupIds ?? [], groupMods)
+  const personal = useInfiniteQuery({
+    ...recommendationPages(groupRequest),
     enabled: beatmapIds === null && group !== undefined,
-    staleTime,
-    retry: false,
-    placeholderData: (previous, query) => query && differOnlyInMods(query.queryKey[2], groupRequest) ? previous : undefined,
+    placeholderData: (previous, query) => query && differOnlyInMods(query.queryKey[1], groupRequest) ? previous : undefined,
   })
   const defaultMods = requestedMods(search)
   const defaults = useQuery({
@@ -87,10 +102,9 @@ export function RecommendPage() {
     placeholderData: (previous, query) => query?.queryKey[2] === search.mode && query.queryKey[3] === seed ? previous : undefined,
   })
   const browse = group ? personal : defaults
-  const browseResults = group
-    ? personal.data?.results.filter((beatmap) => !playedSets.has(beatmap.beatmapset_id)).slice(0, resultCount)
-    : defaults.data?.results
-  const response = beatmapIds === null ? null : recommend.data ?? null
+  const browseResults = group ? personal.data?.pages.flatMap(({ results }) => results) : defaults.data?.results
+  const paged = beatmapIds !== null ? recommend : group ? personal : null
+  const response = beatmapIds === null ? null : recommend.data?.pages[0] ?? null
   const sourcesMatch = beatmapIds !== null
     && response !== null
     && response.sources.length === beatmapIds.length
@@ -104,15 +118,16 @@ export function RecommendPage() {
   const isAddingMods = beatmapIds === null
     ? browse.isPlaceholderData
     : recommend.isPlaceholderData && response !== null && differOnlyInMods(response.request, recommendationOptions(search).queryKey[1])
-  const isLoading = (recommend.isFetching || browse.isFetching) && !isAddingMods
-  const requestError = beatmapIds === null ? browse.error : recommend.error
+  const isLoading = (recommend.isFetching || browse.isFetching) && !isAddingMods && !paged?.isFetchingNextPage
+  const requestError = paged?.isFetchNextPageError ? null : beatmapIds === null ? browse.error : recommend.error
+  const isRateLimited = (beatmapIds === null ? browse : recommend).failureReason instanceof RateLimitError
   const unavailableBeatmapId = requestError instanceof UnavailableBeatmapError ? requestError.beatmapId : null
 
   useEffect(() => {
     const inferredMode = response?.sources[0]?.metadata.mode
     if (!response || recommend.isPlaceholderData || !inferredMode || inferredMode === search.mode) return
     const values = { ...search, mode: inferredMode }
-    queryClient.setQueryData(recommendationOptions(values).queryKey, response)
+    queryClient.setQueryData(recommendationOptions(values).queryKey, { pages: [response], pageParams: [0] })
     void navigate({ search: values, replace: true })
   }, [response, recommend.isPlaceholderData, search, queryClient, navigate])
 
@@ -148,7 +163,7 @@ export function RecommendPage() {
     await navigate({ search: normalizedValues, replace: historyMode === 'replace' })
 
     try {
-      const data = await queryClient.fetchQuery(options)
+      const data = await queryClient.fetchInfiniteQuery({ ...options, pages: 1 })
       if (shouldScroll) {
         scrollToPageTop()
       }
@@ -173,7 +188,7 @@ export function RecommendPage() {
       return
     }
 
-    await navigate({ search: { ...defaultSearch, mode: values.mode, group: values.group }, replace: true })
+    await navigate({ search: clearFilters(values), replace: true })
   }
 
   function selectGroup(selected: RecommendSearch['group']) {
@@ -182,15 +197,19 @@ export function RecommendPage() {
       setSeed(randomSeed)
       return
     }
-    void navigate({ search: { ...search, group: selected, mods: search.mods === 'off' ? 'off' : undefined }, replace: true })
+    void navigate({ search: { ...search, group: selected, mods: undefined }, replace: true })
   }
 
-  function selectMods(selected: ModCombo | undefined) {
+  function selectMods(selected: ModCombo) {
     void navigate({
-      search: { ...search, mods: selected ?? 'off' },
+      search: { ...search, mods: selected },
       replace: true,
       resetScroll: false,
     })
+  }
+
+  function toggleMatch(match: boolean) {
+    void navigate({ search: { ...search, match: match === matchByDefault ? undefined : match }, replace: true, resetScroll: false })
   }
 
   async function signOut() {
@@ -208,7 +227,7 @@ export function RecommendPage() {
     await runRecommend(values, 'push', false)
   }
 
-  async function searchBeatmap(beatmap: BeatmapMetadata, values: RecommendSearch = { ...search, mods: mods ?? search.mods }) {
+  async function searchBeatmap(beatmap: BeatmapMetadata, values: RecommendSearch = { ...search, mods: search.mods ?? groupMods }) {
     if (beatmap.title) {
       queryClient.setQueryData<string | null>(['beatmap-title', search.mode, beatmap.beatmap_id], (title) => title ?? beatmap.title)
     }
@@ -219,13 +238,13 @@ export function RecommendPage() {
   }
 
   function searchGroupBeatmap(beatmap: BeatmapMetadata, index: number) {
-    const keepsMods = playGroups[index] === group || search.mods === 'off'
     const groupCombo = modCombos.find((combo) => combo === playGroups[index].mods)
-    void searchBeatmap(beatmap, { ...search, group: index, mods: keepsMods ? mods ?? search.mods : groupCombo })
+    void searchBeatmap(beatmap, { ...search, group: index, mods: playGroups[index] === group ? mods : groupCombo })
   }
 
   const defaultResults = beatmapIds === null ? browseResults : undefined
-  const resultBeatmaps = response?.results ?? defaultResults ?? []
+  const searchResults = response && recommend.data?.pages.flatMap(({ results }) => results)
+  const resultBeatmaps = searchResults ?? defaultResults ?? []
   const hasResults = resultBeatmaps.length > 0
   const showDefaultResults = defaultResults !== undefined
   const showLoadingRecommendations = isLoading || (!requestError && !response && !showDefaultResults)
@@ -239,7 +258,7 @@ export function RecommendPage() {
             aria-pressed={search.mode === mode}
             onClick={() => {
               setOutgoingResults(null)
-              void navigate({ search: { ...defaultSearch, mode, group: search.group === 'random' ? 'random' : 0 } })
+              void navigate({ search: { ...defaultSearch, mode, match: search.match, group: search.group === 'random' ? 'random' : 0 } })
             }}
           >{modeLabels[mode]}</button>
         ))}
@@ -269,11 +288,13 @@ export function RecommendPage() {
         key={search.mode}
         search={search}
         mods={mods}
+        showMatch={showMatch}
         playedPp={groups.data?.ss_pp}
         sources={sourceBeatmaps}
         unavailableBeatmapId={unavailableBeatmapId}
         actions={searchActions}
         onModsChange={selectMods}
+        onShowMatchChange={toggleMatch}
         onFiltersChange={runAutoRecommend}
         onBeatmapsChange={(values) => {
           void updateBeatmaps(values)
@@ -296,6 +317,7 @@ export function RecommendPage() {
     <ResultsList
       beatmaps={beatmaps}
       mods={mods}
+      showMatch={showMatch}
       onCopy={copyBeatmapId}
       onSearch={searchBeatmap}
       isLoading={isLoading}
@@ -366,9 +388,9 @@ export function RecommendPage() {
                   <div className={styles['intro']}>
                     <span>to find similar maps:</span>
                     <span className={styles['steps']}>
-                      <span><strong>search</strong> for a map</span>
                       <span><strong>paste</strong> a link/id anywhere</span>
                       <span><strong>click <MagnifyingGlass aria-label="search similar" /></strong> on any map below</span>
+                      {session.data ? null : <span><a href={loginUrl()}>log in</a> to use your top plays</span>}
                     </span>
                     <span className={styles['outro']}>have fun!</span>
                   </div>
@@ -396,7 +418,7 @@ export function RecommendPage() {
             {outgoingResults ? (
               resultsList(outgoingResults)
             ) : showLoadingRecommendations ? (
-              <LoadingResultsList />
+              <LoadingResultsList isRateLimited={isRateLimited} />
             ) : requestError ? (
               <section className={styles['empty-results']} role="alert">
                 <WarningCircle aria-hidden="true" />
@@ -408,7 +430,16 @@ export function RecommendPage() {
                 </div>
               </section>
             ) : hasResults ? (
-              resultsList(resultBeatmaps)
+              <>
+                {resultsList(resultBeatmaps)}
+                {paged?.isFetchNextPageError ? (
+                  <div className={styles['state-actions']} role="alert">
+                    <button type="button" onClick={() => { void paged.fetchNextPage() }}>Couldn’t load more. Try again</button>
+                  </div>
+                ) : paged?.hasNextPage && !paged.isPlaceholderData ? (
+                  <LoadMore key={resultBeatmaps.length} isRateLimited={isRateLimited} onReach={() => { void paged.fetchNextPage({ cancelRefetch: false }) }} />
+                ) : null}
+              </>
             ) : (response !== null || showDefaultResults) ? (
               <section className={styles['empty-results']} role="status">
                 <MagnifyingGlass aria-hidden="true" />
@@ -416,7 +447,7 @@ export function RecommendPage() {
                 <p>Try widening your filters or searching a different map.</p>
                 <div className={styles['state-actions']}>
                   <button type="button" onClick={() => { void resetRecommendations(clearFilters(search)) }}>Clear filters</button>
-                  <button type="button" onClick={() => { void updateBeatmaps({ ...defaultSearch, mode: search.mode, group: search.group }) }}>Choose another map</button>
+                  <button type="button" onClick={() => { void updateBeatmaps({ ...defaultSearch, mode: search.mode, group: search.group, match: search.match }) }}>Choose another map</button>
                 </div>
               </section>
             ) : null}
@@ -441,10 +472,6 @@ export function RecommendPage() {
           onPointerDown={audio.showTemporarily}
         />
       ) : null}
-
-      <footer className={styles['site-footer']}>
-        <Link to="/about">about</Link>
-      </footer>
     </main>
   )
 }
@@ -452,7 +479,7 @@ export function RecommendPage() {
 type SourceBeatmapPagerProps = {
   beatmaps: BeatmapMetadata[]
   beatmap: BeatmapMetadata
-  mods: ModCombo | undefined
+  mods: ModCombo
   onSelect: (beatmapId: number) => void
   onCopy: (beatmapId: number) => Promise<void>
   onPlayPreview: (beatmap: BeatmapMetadata) => Promise<void>

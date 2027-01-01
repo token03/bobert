@@ -11,7 +11,7 @@ import styles from './BeatmapCard.module.css'
 
 type CardProps = {
   beatmap: BeatmapMetadata
-  mods: ModCombo | undefined
+  mods: ModCombo
   onCopy: (beatmapId: number) => Promise<void>
   onPlayPreview: (beatmap: BeatmapMetadata) => Promise<void>
   activePreviewSetId: number | null
@@ -19,6 +19,7 @@ type CardProps = {
 }
 
 type ResultBeatmapCardProps = CardProps & {
+  showMatch: boolean
   onSearch: (beatmap: BeatmapMetadata) => Promise<void>
   isLoading: boolean
 }
@@ -86,7 +87,7 @@ export function SourceBeatmapCard({ beatmap, mods, onCopy, onPlayPreview, active
   )
 }
 
-export function ResultBeatmapCard({ beatmap, mods, onCopy, onSearch, isLoading, onPlayPreview, activePreviewSetId, isPreviewPlaying }: ResultBeatmapCardProps) {
+export function ResultBeatmapCard({ beatmap, mods, showMatch, onCopy, onSearch, isLoading, onPlayPreview, activePreviewSetId, isPreviewPlaying }: ResultBeatmapCardProps) {
   const { copied, setCopied, linkProps } = useCardLink(beatmap)
 
   return (
@@ -108,10 +109,12 @@ export function ResultBeatmapCard({ beatmap, mods, onCopy, onSearch, isLoading, 
               <CreatorLink beatmap={beatmap} />
               <div className={styles['result-meta-slot']}>
                 <div className={styles['result-meta-details']}>
-                  {'score' in beatmap ? (
+                  {!showMatch && 'difficulties' in beatmap ? (
                     <span className={styles['match-score']}>
-                      {mods === undefined ? `${formatMatch(beatmap.score)} match` : <>{formatFixedNumber(beatmap.difficulties[mods]?.pp ?? null, 0)}pp <span className={styles['pp-grade']}>for SS</span></>}
+                      {formatFixedNumber(beatmap.difficulties[mods]?.pp ?? null, 0)}pp <span className={styles['pp-grade']}>for SS</span>
                     </span>
+                  ) : 'score' in beatmap ? (
+                    <span className={styles['match-score']}>{formatMatch(beatmap.score)} match</span>
                   ) : beatmap.play_count != null ? (
                     <span className={styles['match-score']}>{formatCount(beatmap.play_count)} plays</span>
                   ) : null}
@@ -189,11 +192,11 @@ function BeatmapSummary({ className, beatmap }: { className: string; beatmap: Be
 
 type BeatmapStatsProps = {
   beatmap: BeatmapMetadata
-  mods: ModCombo | undefined
+  mods: ModCombo
   children?: ReactNode
 }
 
-function BeatmapStats({ beatmap, mods = 'nm', children }: BeatmapStatsProps) {
+function BeatmapStats({ beatmap, mods, children }: BeatmapStatsProps) {
   const stats = moddedStats(beatmap, mods)
 
   return (

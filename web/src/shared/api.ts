@@ -14,7 +14,26 @@ export class UnavailableBeatmapError extends Error {
   }
 }
 
+export class RateLimitError extends Error {
+  readonly retryAfter: number
+
+  constructor(retryAfter: number) {
+    super('Too many requests')
+    this.retryAfter = retryAfter
+  }
+}
+
+const defaultRetryAfter = 10
+
+export const retryWhenRateLimited = {
+  retry: (failures: number, error: Error) => error instanceof RateLimitError && failures < 3,
+  retryDelay: (_failures: number, error: Error) => (error instanceof RateLimitError ? error.retryAfter : defaultRetryAfter) * 1000,
+}
+
 function requestError(error: unknown, response: Response): Error {
+  if (response.status === 429) {
+    return new RateLimitError(Number(response.headers.get('Retry-After')) || defaultRetryAfter)
+  }
   const detail = (error as { detail?: unknown } | undefined)?.detail
   return new Error(typeof detail === 'string' ? detail : `Request failed with ${response.status}`)
 }

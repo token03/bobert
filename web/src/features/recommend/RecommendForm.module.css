@@ -68,13 +68,18 @@
   opacity: 0.22;
 }
 
-.mod-controls {
+.display-controls {
   display: flex;
   flex: none;
+  gap: var(--space-4xl);
   padding-left: var(--space-4xl);
 }
 
-.control-panel .mod-controls button {
+.mod-controls {
+  display: flex;
+}
+
+.control-panel .display-controls button {
   min-width: 32px;
   height: var(--control-height);
   background: transparent;
@@ -83,13 +88,13 @@
   padding: 0 var(--space-md);
 }
 
-.control-panel .mod-controls button:hover,
-.control-panel .mod-controls button:focus-visible,
-.control-panel .mod-controls button[aria-pressed='true'] {
+.control-panel .display-controls button:hover,
+.control-panel .display-controls button:focus-visible,
+.control-panel .display-controls button[aria-pressed='true'] {
   color: var(--text);
 }
 
-.mod-controls button[aria-pressed='true'] {
+.display-controls button[aria-pressed='true'] {
   text-decoration: underline;
   text-underline-offset: 4px;
 }
@@ -732,7 +737,7 @@
     row-gap: 0;
   }
 
-  .mod-controls {
+  .display-controls {
     flex-basis: 100%;
     order: -1;
     padding: 0;
