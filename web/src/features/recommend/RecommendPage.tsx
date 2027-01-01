@@ -11,7 +11,7 @@ import { copyText } from '../../shared/copy'
 import type { BeatmapMetadata, ModCombo } from '../../shared/types'
 import { avatarUrl, loginUrl, repositoryUrl, userUrl } from '../../shared/urls'
 import { modes, modeLabels } from '../../shared/types'
-import { buildRecommendRequest, clearFilters, defaultSearch, differOnlyInMods, modCombos, requestedMods, selectedMods } from './filters'
+import { buildRecommendRequest, clearFilters, defaultSearch, differOnlyInMods, modCombos, requestedMods, resultCount, selectedMods } from './filters'
 import type { RecommendSearch } from './filters'
 import { PlayGroupTabs } from './PlayGroupTabs'
 import { RecommendForm } from './RecommendForm'
@@ -69,7 +69,7 @@ export function RecommendPage() {
   const playedSets = new Set([...playSources.values()].map((beatmap) => beatmap.beatmapset_id))
   const headerPending = session.isPending || (Boolean(session.data) && groups.isPending)
   const awaitingGroups = search.group !== 'random' && headerPending
-  const groupRequest = buildRecommendRequest(search, groupIds ?? [], groupMods)
+  const groupRequest = buildRecommendRequest(search, groupIds ?? [], groupMods, resultCount + playedSets.size)
   const personal = useQuery({
     queryKey: ['recommendations', 'group', groupRequest] as const,
     queryFn: ({ signal }) => recommendBeatmaps(groupRequest, signal),
@@ -88,7 +88,7 @@ export function RecommendPage() {
   })
   const browse = group ? personal : defaults
   const browseResults = group
-    ? personal.data?.results.filter((beatmap) => !playedSets.has(beatmap.beatmapset_id))
+    ? personal.data?.results.filter((beatmap) => !playedSets.has(beatmap.beatmapset_id)).slice(0, resultCount)
     : defaults.data?.results
   const response = beatmapIds === null ? null : recommend.data ?? null
   const sourcesMatch = beatmapIds !== null

@@ -5,7 +5,7 @@ import { rangeFilters } from './rangeFilters'
 import type { RangeParam } from './rangeFilters'
 
 export const maxBeatmaps = 100
-export const topK = 100
+export const resultCount = 200
 export const mods = ['ez', 'hd', 'ht', 'dt', 'hr', 'fl'] as const
 export type Mod = typeof mods[number]
 const rareMods: readonly Mod[] = ['ez', 'ht', 'fl']
@@ -63,7 +63,7 @@ export function differOnlyInMods(first: RecommendRequest, second: RecommendReque
   return withoutMods(first) === withoutMods(second)
 }
 
-export function buildRecommendRequest(search: RecommendSearch, beatmapIds: number[], groupMods?: ModCombo): RecommendRequest {
+export function buildRecommendRequest(search: RecommendSearch, beatmapIds: number[], groupMods?: ModCombo, topK = resultCount): RecommendRequest {
   const filters: RecommendFilters = {
     mods: requestedMods(search, groupMods) ?? null,
     status: search.status,
