@@ -9,7 +9,7 @@ description = "Run the local API and web development servers"
 depends = ["dev:api", "dev:web"]
 
 [tasks."dev:api"]
-run = "docker compose up --build api"
+run = "docker compose run --build --rm --service-ports --env DEV_USERNAME=tkn api"
 
 [tasks."dev:web"]
 dir = "web"

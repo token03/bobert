@@ -59,6 +59,7 @@ from server.runtime import (
 MAX_RECOMMEND_TOP_K = 1000
 MAX_RECOMMEND_SOURCES = 100
 MAX_UNINDEXED_SOURCES = 5
+DEV_USERNAME = os.getenv("DEV_USERNAME")
 MODE_BY_LABEL = {mode.label: name for name, mode in MODES.items()}
 
 
@@ -376,6 +377,8 @@ def health() -> dict[str, bool]:
 async def login(
     next: Annotated[str, Query(pattern=r"^/([^/\\].*)?$")] = "/",
 ) -> RedirectResponse:
+    if DEV_USERNAME:
+        return start_session(await get_osu().player(DEV_USERNAME), next)
     state = secrets.token_urlsafe(16)
     response = RedirectResponse(get_osu().authorize_url(state), status_code=302)
     response.set_cookie(
