@@ -9,6 +9,9 @@ export default defineConfig({
     tanstackRouter({
       target: 'react',
       autoCodeSplitting: true,
+      codeSplittingOptions: {
+        splitBehavior: ({ routeId }) => (routeId === '/recommendations' ? [] : undefined),
+      },
     }),
     react(),
     babel({ presets: [reactCompilerPreset()] }),
