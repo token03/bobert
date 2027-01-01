@@ -1,6 +1,7 @@
-import { Pause, Play, SpeakerHigh, SpeakerLow, SpeakerX } from '@phosphor-icons/react'
+import { MagnifyingGlass, Pause, Play, SpeakerHigh, SpeakerLow, SpeakerX } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, RefObject } from 'react'
+import { displayTitle } from '../../shared/format'
 import type { BeatmapMetadata } from '../../shared/types'
 import styles from './AudioPreviewBar.module.css'
 
@@ -12,6 +13,7 @@ type AudioPreviewBarProps = {
   duration: number
   volume: number
   muted: boolean
+  onSearch: (beatmap: BeatmapMetadata) => Promise<void>
   onTogglePlay: () => Promise<void>
   onSeek: (value: string) => void
   onToggleMuted: () => void
@@ -27,6 +29,7 @@ export function AudioPreviewBar({
   duration,
   volume,
   muted,
+  onSearch,
   onTogglePlay,
   onSeek,
   onToggleMuted,
@@ -65,37 +68,23 @@ export function AudioPreviewBar({
 
   return (
     <aside
-      className={styles['audio-pill']}
+      className={styles.player}
       data-visible={visible}
       aria-label={`Audio preview player for ${beatmap.title}`}
       onPointerDown={onPointerDown}
       onFocus={onPointerDown}
     >
-      <button type="button" className={styles['audio-control-button']} onClick={onTogglePlay} aria-label={isPlaying ? 'Pause preview' : 'Play preview'}>
+      <button type="button" className={styles.control} onClick={onTogglePlay} aria-label={isPlaying ? 'Pause preview' : 'Play preview'}>
         {isPlaying ? <Pause weight="fill" /> : <Play weight="fill" />}
       </button>
 
-      <div className={styles['audio-pill-main']}>
-        <input
-          ref={progressRef}
-          type="range"
-          min="0"
-          max={safeDuration || 0}
-          step="0.1"
-          defaultValue="0"
-          style={progressStyle}
-          disabled={!safeDuration}
-          onInput={(event) => {
-            const input = event.currentTarget
-            input.style.setProperty('--range-progress', `${safeDuration ? (Number(input.value) / safeDuration) * 100 : 0}%`)
-            onSeek(input.value)
-          }}
-          aria-label="Preview progress"
-        />
-      </div>
+      <button type="button" className={styles.search} onClick={() => { void onSearch(beatmap) }} title="Search similar">
+        <span className={styles.title}>{displayTitle(beatmap)}</span>
+        <MagnifyingGlass />
+      </button>
 
-      <div className={styles['audio-volume']}>
-        <button type="button" className={styles['audio-control-button']} onClick={onToggleMuted} aria-label={muted ? 'Unmute preview' : 'Mute preview'}>
+      <div className={styles.volume}>
+        <button type="button" className={styles.control} onClick={onToggleMuted} aria-label={muted ? 'Unmute preview' : 'Mute preview'}>
           <VolumeIcon />
         </button>
         <input
@@ -112,6 +101,24 @@ export function AudioPreviewBar({
           aria-label="Preview volume"
         />
       </div>
+
+      <input
+        ref={progressRef}
+        className={styles.progress}
+        type="range"
+        min="0"
+        max={safeDuration || 0}
+        step="0.1"
+        defaultValue="0"
+        style={progressStyle}
+        disabled={!safeDuration}
+        onInput={(event) => {
+          const input = event.currentTarget
+          input.style.setProperty('--range-progress', `${safeDuration ? (Number(input.value) / safeDuration) * 100 : 0}%`)
+          onSeek(input.value)
+        }}
+        aria-label="Preview progress"
+      />
     </aside>
   )
 }

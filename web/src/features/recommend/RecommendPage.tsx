@@ -434,6 +434,7 @@ export function RecommendPage() {
           duration={audio.duration}
           volume={audio.volume}
           muted={audio.muted}
+          onSearch={searchBeatmap}
           onTogglePlay={audio.toggleActive}
           onSeek={audio.seek}
           onToggleMuted={audio.toggleMuted}
