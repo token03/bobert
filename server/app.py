@@ -59,6 +59,7 @@ from server.runtime import (
 )
 
 MAX_RECOMMEND_TOP_K = 1000
+MAX_RECOMMEND_DEPTH = 5000
 MAX_RECOMMEND_SOURCES = 100
 MAX_UNINDEXED_SOURCES = 5
 DEV_USERNAME = os.getenv("DEV_USERNAME")
@@ -112,8 +113,8 @@ class RecommendRequest(BaseModel):
 
     @model_validator(mode="after")
     def check_depth(self) -> Self:
-        if self.offset + self.top_k > MAX_RECOMMEND_TOP_K:
-            raise ValueError(f"offset + top_k must be at most {MAX_RECOMMEND_TOP_K}")
+        if self.offset + self.top_k > MAX_RECOMMEND_DEPTH:
+            raise ValueError(f"offset + top_k must be at most {MAX_RECOMMEND_DEPTH}")
         return self
 
 
@@ -595,16 +596,16 @@ async def recommend(request: Request, payload: RecommendRequest) -> dict[str, An
         payload.distinct,
         payload.offset,
     )
+    source_summaries = runtime.recommended_summaries(
+        [(beatmap_id, metadata) for beatmap_id, _, metadata, _ in sources],
+        payload.filters.mods,
+    )
     return {
         "sources": [
-            {
-                "beatmap_id": beatmap_id,
-                "cache": cache_status,
-                "metadata": runtime.recommended_summary(
-                    beatmap_id, metadata, payload.filters.mods
-                ),
-            }
-            for beatmap_id, _, metadata, cache_status in sources
+            {"beatmap_id": beatmap_id, "cache": cache_status, "metadata": summary}
+            for (beatmap_id, _, _, cache_status), summary in zip(
+                sources, source_summaries
+            )
         ],
         "count": len(results),
         "results": results,

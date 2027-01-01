@@ -47,6 +47,7 @@ FILTERED_SCORE_THRESHOLD = 0.1
 SHORTLIST_ROWS_PER_SET = 16
 COPY_SIMILARITY = 0.99
 COPY_CANDIDATES = 50
+COPY_CHUNK = 1024
 DEFAULT_COUNTS = (15, 40, 30, 15)
 DEFAULT_ERA_STARTS = (2018, 2021, 2023)
 DEFAULT_FAVOURITE_PERCENTILE = 0.75
@@ -201,8 +202,8 @@ class Candidates:
             release_dates=columns["release_date"].to_numpy(),
         )
 
-    def vector(self, row: int) -> np.ndarray:
-        return unpack_embeddings(self.embeddings, np.array([row]))[0]
+    def vectors(self, rows: list[int]) -> np.ndarray:
+        return unpack_embeddings(self.embeddings, np.array(rows, dtype=np.int64))
 
     def stat(self, name: str, mods: str) -> np.ndarray:
         if name in FILTER_RANGES:
@@ -580,20 +581,14 @@ class Runtime:
                 )
             )
         rng.shuffle(results)
-        return [
-            {
-                **summary,
-                "difficulties": self.mod_difficulties(summary["beatmap_id"], mods),
-            }
-            for summary in results
-        ]
+        return self.with_difficulties(results, mods)
 
     def memory_embedding(
         self, beatmap_id: int
     ) -> tuple[np.ndarray, dict[str, Any]] | None:
         static_index = self.static_index.get(beatmap_id)
         if static_index is not None:
-            return self.static.vector(static_index), self.static_metadata.row(
+            return self.static.vectors([static_index])[0], self.static_metadata.row(
                 static_index, named=True
             )
         return None
@@ -640,29 +635,37 @@ class Runtime:
         row = self.static_index.get(beatmap_id)
         return None if row is None else self.difficulties.value(stat, mods, row)
 
-    def mod_difficulties(
-        self, beatmap_id: int, mods: str | None
-    ) -> dict[str, dict[str, float | None]]:
-        if beatmap_id not in self.static_index:
-            return {}
+    def with_difficulties(
+        self, summaries: list[dict[str, Any]], mods: str | None
+    ) -> list[dict[str, Any]]:
         combos = (
             COMMON_COMBOS if mods in (None, *COMMON_COMBOS) else (*COMMON_COMBOS, mods)
         )
-        return {
-            combo: {
-                stat: self.difficulty(stat, beatmap_id, combo)
-                for stat in ("stars", "pp")
-            }
-            for combo in combos
+        rows = {
+            beatmap_id: self.static_index[beatmap_id]
+            for summary in summaries
+            if (beatmap_id := summary["beatmap_id"]) in self.static_index
         }
+        difficulties: dict[int, dict[str, dict[str, float | None]]] = {
+            beatmap_id: {combo: {} for combo in combos} for beatmap_id in rows
+        }
+        for combo in combos:
+            for stat in ("stars", "pp"):
+                values = self.difficulties.values(stat, combo, list(rows.values()))
+                for beatmap_id, value in zip(rows, values):
+                    difficulties[beatmap_id][combo][stat] = value
+        return [
+            {**summary, "difficulties": difficulties.get(summary["beatmap_id"], {})}
+            for summary in summaries
+        ]
 
-    def recommended_summary(
-        self, beatmap_id: int, metadata: dict[str, Any], mods: str | None
-    ) -> dict[str, Any]:
-        return {
-            **public_summary(beatmap_id, metadata),
-            "difficulties": self.mod_difficulties(beatmap_id, mods),
-        }
+    def recommended_summaries(
+        self, beatmaps: list[tuple[int, dict[str, Any]]], mods: str | None
+    ) -> list[dict[str, Any]]:
+        return self.with_difficulties(
+            [public_summary(beatmap_id, metadata) for beatmap_id, metadata in beatmaps],
+            mods,
+        )
 
     def search(
         self,
@@ -683,7 +686,8 @@ class Runtime:
             for metadata in source_metadata
             if (beatmapset_id := metadata_set_id(metadata)) is not None
         ]
-        count = wanted + COPY_CANDIDATES if distinct else wanted
+        spare = max(COPY_CANDIDATES, wanted // 20) if distinct else 0
+        count = wanted + spare
         best_by_set: dict[int, tuple[float, Candidates, int]] = {}
         for candidates in (self.static, self.dynamic):
             if candidates is None:
@@ -697,7 +701,10 @@ class Runtime:
         hits = sorted(best_by_set.values(), key=lambda hit: hit[0], reverse=True)
         hits = hits[:count]
         if distinct and hits:
-            vectors = np.stack([candidates.vector(row) for _, candidates, row in hits])
+            vectors = np.empty((len(hits), len(query_embedding)), dtype=np.float32)
+            for candidates in {id(pool): pool for _, pool, _ in hits}.values():
+                positions = [i for i, hit in enumerate(hits) if hit[1] is candidates]
+                vectors[positions] = candidates.vectors([hits[i][2] for i in positions])
             ranked = np.array(
                 [candidates.status_groups["ranked"][row] for _, candidates, row in hits]
             )
@@ -712,16 +719,18 @@ class Runtime:
                 )
             ]
 
-        results = []
-        for score, candidates, row in hits[offset:wanted]:
-            result = self.recommended_summary(
-                int(candidates.ids[row]),
-                candidates.metadata.row(row, named=True),
-                filters.mods,
-            )
-            result["score"] = float(score - candidates.penalties[row])
-            results.append(result)
-        return results
+        page = hits[offset:wanted]
+        summaries = self.recommended_summaries(
+            [
+                (int(candidates.ids[row]), candidates.metadata.row(row, named=True))
+                for _, candidates, row in page
+            ],
+            filters.mods,
+        )
+        return [
+            {**summary, "score": float(score - candidates.penalties[row])}
+            for summary, (score, candidates, row) in zip(summaries, page)
+        ]
 
 
 def distinct_positions(
@@ -730,15 +739,14 @@ def distinct_positions(
     priority: np.ndarray,
     top_k: int,
 ) -> list[int]:
-    copies_source = (embeddings @ sources.T).max(axis=1) >= COPY_SIMILARITY
-    kept: list[int] = []
-    for position in priority.tolist():
-        if copies_source[position]:
-            continue
-        if kept and (embeddings[kept] @ embeddings[position]).max() >= COPY_SIMILARITY:
-            continue
-        kept.append(position)
-    return sorted(kept)[:top_k]
+    embeddings = embeddings[priority]
+    dropped = (embeddings @ sources.T).max(axis=1) >= COPY_SIMILARITY
+    for start in range(0, len(embeddings), COPY_CHUNK):
+        similarity = embeddings[start : start + COPY_CHUNK] @ embeddings[start:].T
+        for first, second in np.argwhere(similarity >= COPY_SIMILARITY) + start:
+            if first < second and not dropped[first]:
+                dropped[second] = True
+    return np.sort(priority[~dropped])[:top_k].tolist()
 
 
 class RuntimeRegistry:

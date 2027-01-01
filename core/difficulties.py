@@ -48,6 +48,13 @@ class Difficulties:
         values[stored == UNKNOWN] = np.nan
         return values
 
+    def values(self, stat: str, mods: str, rows: list[int]) -> list[float | None]:
+        stored = self._file.get_tensor(self._sources[f"{stat}_{mods}"])[rows]
+        return [
+            None if value == UNKNOWN else value / STEPS_PER_UNIT[stat]
+            for value in stored.tolist()
+        ]
+
     def value(self, stat: str, mods: str, row: int) -> float | None:
         [stored] = self._file.get_slice(self._sources[f"{stat}_{mods}"])[row : row + 1]
         return None if stored == UNKNOWN else int(stored) / STEPS_PER_UNIT[stat]
