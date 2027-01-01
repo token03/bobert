@@ -1,10 +1,10 @@
 import { ArrowSquareOut, Check, Clock, Copy, Metronome, Pause, Play, MagnifyingGlass, Star } from '@phosphor-icons/react'
 import { useState } from 'react'
 import type { FocusEvent, KeyboardEvent, MouseEvent, ReactNode } from 'react'
-import { displayArtist, displayTitle, formatCount, formatDate, formatDifficultyStat, formatFixedNumber, formatLength, formatMatch, formatNumber, statusLabel } from '../../shared/format'
+import { displayArtist, displayTitle, formatCount, formatDifficultyStat, formatFixedNumber, formatLength, formatMatch, formatNumber, statusLabel } from '../../shared/format'
 import { Stat } from '../../shared/ui/Stat'
 import type { BeatmapMetadata, ModCombo } from '../../shared/types'
-import { beatmapUrl, cardCoverUrl, coverUrl, userUrl } from '../../shared/urls'
+import { beatmapUrl, wideCoverUrl, coverUrl, userUrl } from '../../shared/urls'
 import { DunesDither } from './Dither'
 import { moddedStats } from './modStats'
 import styles from './BeatmapCard.module.css'
@@ -64,25 +64,19 @@ export function SourceBeatmapCard({ beatmap, mods, onCopy, onPlayPreview, active
       {...linkProps}
     >
       <BeatmapCover
-        className={`${styles['source-cover']} ${styles['cover-preview']}`}
-        src={beatmap.beatmapset_id === null ? null : cardCoverUrl(beatmap.beatmapset_id)}
+        className={styles['cover-preview']}
+        src={beatmap.beatmapset_id === null ? null : wideCoverUrl(beatmap.beatmapset_id)}
         beatmap={beatmap}
         isActive={isPreviewPlaying && activePreviewSetId === beatmap.beatmapset_id}
         onPlayPreview={onPlayPreview}
       />
 
-      <div className={`${styles['beatmap-card-content']} ${styles['source-content']}`}>
-        <BeatmapSummary className={styles['source-copy']} beatmap={beatmap} />
-
-        <div className={styles['source-meta']}>
-          <CreatorLink beatmap={beatmap} />
-          <StatusLabel beatmap={beatmap} date={beatmap.ranked_date ? formatDate(beatmap.ranked_date) : null} />
-        </div>
-
-        <BeatmapStats beatmap={beatmap} mods={mods}>
-          <CardActions beatmap={beatmap} onCopy={onCopy} copied={copied} onCopiedChange={setCopied} />
-        </BeatmapStats>
-      </div>
+      <BeatmapCardContent
+        beatmap={beatmap}
+        mods={mods}
+        highlight={'difficulties' in beatmap && beatmap.difficulties[mods]?.pp != null ? <SsPp pp={beatmap.difficulties[mods]?.pp ?? null} /> : null}
+        actions={<CardActions beatmap={beatmap} onCopy={onCopy} copied={copied} onCopiedChange={setCopied} />}
+      />
     </article>
   )
 }
@@ -101,37 +95,57 @@ export function ResultBeatmapCard({ beatmap, mods, showMatch, onCopy, onSearch, 
         onPlayPreview={onPlayPreview}
       />
 
-      <div className={`${styles['beatmap-card-content']} ${styles['map-content']}`}>
-        <div className={styles['map-main']}>
-          <div className={styles['result-summary']}>
-            <BeatmapSummary className={styles['result-copy']} beatmap={beatmap} />
-            <div className={styles['result-meta']}>
-              <CreatorLink beatmap={beatmap} />
-              <div className={styles['result-meta-slot']}>
-                <div className={styles['result-meta-details']}>
-                  {!showMatch && 'difficulties' in beatmap ? (
-                    <span className={styles['match-score']}>
-                      {formatFixedNumber(beatmap.difficulties[mods]?.pp ?? null, 0)}pp <span className={styles['pp-grade']}>for SS</span>
-                    </span>
-                  ) : 'score' in beatmap ? (
-                    <span className={styles['match-score']}>{formatMatch(beatmap.score)} match</span>
-                  ) : beatmap.play_count != null ? (
-                    <span className={styles['match-score']}>{formatCount(beatmap.play_count)} plays</span>
-                  ) : null}
-                  <StatusLabel beatmap={beatmap} date={beatmap.ranked_date?.slice(0, 4) ?? null} />
-                </div>
-                <div className={styles['result-meta-actions']}>
-                  <CardActions beatmap={beatmap} onCopy={onCopy} onSearch={onSearch} isLoading={isLoading} copied={copied} onCopiedChange={setCopied} />
-                </div>
+      <BeatmapCardContent
+        beatmap={beatmap}
+        mods={mods}
+        highlight={!showMatch && 'difficulties' in beatmap
+          ? <SsPp pp={beatmap.difficulties[mods]?.pp ?? null} />
+          : 'score' in beatmap
+            ? `${formatMatch(beatmap.score)} match`
+            : beatmap.play_count != null ? `${formatCount(beatmap.play_count)} plays` : null}
+        actions={<CardActions beatmap={beatmap} onCopy={onCopy} onSearch={onSearch} isLoading={isLoading} copied={copied} onCopiedChange={setCopied} />}
+      />
+    </article>
+  )
+}
+
+type BeatmapCardContentProps = {
+  beatmap: BeatmapMetadata
+  mods: ModCombo
+  highlight: ReactNode
+  actions: ReactNode
+}
+
+function BeatmapCardContent({ beatmap, mods, highlight, actions }: BeatmapCardContentProps) {
+  return (
+    <div className={`${styles['beatmap-card-content']} ${styles['map-content']}`}>
+      <div className={styles['map-main']}>
+        <div className={styles['result-summary']}>
+          <div className={styles['result-copy']}>
+            <div className={styles['map-title']}>{displayTitle(beatmap)}</div>
+            <div className={styles['artist-line']}>by {displayArtist(beatmap)}</div>
+            <div className={styles['version-line']}>{beatmap.version ?? 'Unknown difficulty'}</div>
+          </div>
+          <div className={styles['result-meta']}>
+            <CreatorLink beatmap={beatmap} />
+            <div className={styles['result-meta-slot']}>
+              <div className={styles['result-meta-details']}>
+                {highlight === null ? null : <span className={styles['match-score']}>{highlight}</span>}
+                <StatusLabel beatmap={beatmap} />
               </div>
+              <div className={styles['result-meta-actions']}>{actions}</div>
             </div>
           </div>
         </div>
-
-        <BeatmapStats beatmap={beatmap} mods={mods} />
       </div>
-    </article>
+
+      <BeatmapStats beatmap={beatmap} mods={mods} />
+    </div>
   )
+}
+
+function SsPp({ pp }: { pp: number | null }) {
+  return <>{formatFixedNumber(pp, 0)}pp <span className={styles['pp-grade']}>for SS</span></>
 }
 
 type BeatmapCoverProps = {
@@ -180,23 +194,7 @@ function BeatmapCover({ className, src, lazy = false, beatmap, isActive, onPlayP
   )
 }
 
-function BeatmapSummary({ className, beatmap }: { className: string; beatmap: BeatmapMetadata }) {
-  return (
-    <div className={className}>
-      <div className={styles['map-title']}>{displayTitle(beatmap)}</div>
-      <div className={styles['artist-line']}>by {displayArtist(beatmap)}</div>
-      <div className={styles['version-line']}>{beatmap.version ?? 'Unknown difficulty'}</div>
-    </div>
-  )
-}
-
-type BeatmapStatsProps = {
-  beatmap: BeatmapMetadata
-  mods: ModCombo
-  children?: ReactNode
-}
-
-function BeatmapStats({ beatmap, mods, children }: BeatmapStatsProps) {
+function BeatmapStats({ beatmap, mods }: { beatmap: BeatmapMetadata; mods: ModCombo }) {
   const stats = moddedStats(beatmap, mods)
 
   return (
@@ -213,7 +211,6 @@ function BeatmapStats({ beatmap, mods, children }: BeatmapStatsProps) {
           <Stat className={styles['stat-item']} label="OD" value={formatDifficultyStat(stats.accuracy)} />
           <Stat className={styles['stat-item']} label="HP" value={formatDifficultyStat(stats.drain)} />
         </div>
-        {children}
       </div>
     </div>
   )
@@ -285,10 +282,12 @@ function CreatorLink({ beatmap }: { beatmap: BeatmapMetadata }) {
   )
 }
 
-function StatusLabel({ beatmap, date }: { beatmap: BeatmapMetadata; date: string | null }) {
+function StatusLabel({ beatmap }: { beatmap: BeatmapMetadata }) {
+  const year = beatmap.ranked_date?.slice(0, 4)
+
   return (
     <span className={styles['status-label']}>
-      {statusLabel(beatmap.status)}{date ? ` ${date}` : ''}
+      {statusLabel(beatmap.status)}{year ? ` ${year}` : ''}
     </span>
   )
 }

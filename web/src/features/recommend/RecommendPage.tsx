@@ -16,7 +16,7 @@ import type { RecommendSearch } from './filters'
 import { PlayGroupTabs } from './PlayGroupTabs'
 import { RecommendForm } from './RecommendForm'
 import { SourceBeatmapCard } from './BeatmapCard'
-import { LoadingResultsList, LoadMore, ResultsList } from './ResultsList'
+import { LoadingCardContent, LoadingResultsList, LoadMore, ResultsList } from './ResultsList'
 import cardStyles from './BeatmapCard.module.css'
 import listStyles from './ResultsList.module.css'
 import styles from './RecommendPage.module.css'
@@ -347,37 +347,8 @@ export function RecommendPage() {
             />
           ) : showSourcePlaceholder ? (
             <div className={`${cardStyles['beatmap-card']} ${cardStyles['source-card']} ${styles['source-card-placeholder']}`} data-card-variant="source" aria-hidden="true">
-              <div className={`${cardStyles['cover-preview']} ${cardStyles['source-cover']} ${listStyles['loading-result-cover']}`} />
-              <div className={`${cardStyles['beatmap-card-content']} ${cardStyles['source-content']}`}>
-                <div className={`${cardStyles['source-copy']} ${listStyles['loading-result-copy']}`}>
-                  <span className={`${listStyles['loading-result-line']} ${listStyles['loading-result-title']}`} />
-                  <span className={`${listStyles['loading-result-line']} ${listStyles['loading-result-artist']}`} />
-                  <span className={`${listStyles['loading-result-line']} ${listStyles['loading-result-version']}`} />
-                </div>
-                <div className={`${cardStyles['source-meta']} ${listStyles['loading-result-meta']}`}>
-                  <span className={`${listStyles['loading-result-line']} ${listStyles['loading-result-creator']}`} />
-                </div>
-                <div className={cardStyles['stat-strip']}>
-                  <div className={`${cardStyles['stat-row']} ${cardStyles['stat-row-main']}`}>
-                    {Array.from({ length: 3 }, (_, stat) => (
-                      <div key={stat} className={cardStyles['stat-item']}>
-                        <span className={`${listStyles['loading-result-stat']} ${listStyles['loading-result-stat-icon']}`} />
-                        <span className={`${listStyles['loading-result-stat']} ${listStyles['loading-result-stat-main']}`} />
-                      </div>
-                    ))}
-                  </div>
-                  <div className={cardStyles['stat-side']}>
-                    <div className={`${cardStyles['stat-row']} ${cardStyles['stat-row-sub']}`}>
-                      {Array.from({ length: 4 }, (_, stat) => (
-                        <div key={stat} className={cardStyles['stat-item']}>
-                          <span className={`${listStyles['loading-result-stat']} ${listStyles['loading-result-stat-label']}`} />
-                          <span className={`${listStyles['loading-result-stat']} ${listStyles['loading-result-stat-main']}`} />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <div className={`${cardStyles['cover-preview']} ${listStyles['loading-result-cover']}`} />
+              <LoadingCardContent />
             </div>
           ) : beatmapIds === null ? (
             <header className={styles['header']}>

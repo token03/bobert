@@ -12,8 +12,8 @@ export function coverUrl(beatmapsetId: number, twoX = false): string {
   return `https://assets.ppy.sh/beatmaps/${beatmapsetId}/covers/list${twoX ? '@2x' : ''}.jpg`
 }
 
-export function cardCoverUrl(beatmapsetId: number): string {
-  return `https://assets.ppy.sh/beatmaps/${beatmapsetId}/covers/card.jpg`
+export function wideCoverUrl(beatmapsetId: number): string {
+  return `https://assets.ppy.sh/beatmaps/${beatmapsetId}/covers/cover.jpg`
 }
 
 export function userUrl(userId: number): string {
