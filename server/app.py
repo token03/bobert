@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import logging
 import math
 import os
@@ -32,6 +33,7 @@ torch.set_num_threads(THREAD_COUNT)
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -367,14 +369,23 @@ def osu_unavailable(_: Request, exc: OsuUnavailableError) -> JSONResponse:
 
 
 @app.exception_handler(RequestValidationError)
-def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
+def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+    errors = exc.errors()
+    location = ".".join(str(part) for part in errors[0]["loc"])
+    request.state.log_fields["error"] = json.dumps(f"{location}:{errors[0]['type']}")
     return JSONResponse(
         {
             "detail": "bobert was updated. Please refresh the page.",
-            "errors": jsonable_encoder(exc.errors()),
+            "errors": jsonable_encoder(errors),
         },
         status_code=422,
     )
+
+
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, exc: HTTPException) -> Response:
+    request.state.log_fields["error"] = json.dumps(exc.detail)
+    return await http_exception_handler(request, exc)
 
 
 @app.get("/api/modes")
@@ -509,7 +520,12 @@ async def recommend(request: Request, payload: RecommendRequest) -> dict[str, An
     shown_ids = ",".join(str(bid) for bid in beatmap_ids[:5])
     if len(beatmap_ids) > 5:
         shown_ids = f"{shown_ids},+{len(beatmap_ids) - 5}"
-    request.state.log_fields["beatmap_ids"] = shown_ids
+    log_fields = request.state.log_fields
+    log_fields["beatmap_ids"] = shown_ids
+    log_fields["offset"] = payload.offset
+    filters = payload.filters.model_dump_json(exclude_defaults=True)
+    if filters != "{}":
+        log_fields["filters"] = filters
     inferred_metadata = {}
     mode = payload.mode
     if mode is None:
@@ -527,6 +543,7 @@ async def recommend(request: Request, payload: RecommendRequest) -> dict[str, An
                 raise HTTPException(status_code=404, detail=str(exc)) from exc
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
+    log_fields["mode"] = mode
     runtime = get_runtime(mode)
     try:
         _runtime.validate_sources(mode, beatmap_ids)
@@ -596,6 +613,8 @@ async def recommend(request: Request, payload: RecommendRequest) -> dict[str, An
         payload.distinct,
         payload.offset,
     )
+    log_fields["results"] = len(results)
+    log_fields["misses"] = sum(source[3] == "miss" for source in sources)
     source_summaries = runtime.recommended_summaries(
         [(beatmap_id, metadata) for beatmap_id, _, metadata, _ in sources],
         payload.filters.mods,
