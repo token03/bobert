@@ -191,6 +191,7 @@ export function RecommendPage() {
         ? { ...search, mods: selected }
         : { ...search, mods: 'off', minPp: undefined, maxPp: undefined },
       replace: true,
+      resetScroll: false,
     })
   }
 
