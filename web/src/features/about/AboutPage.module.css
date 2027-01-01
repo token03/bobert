@@ -1,0 +1,24 @@
+.page {
+  width: min(100% - 24px, 600px);
+  margin: var(--space-5xl) auto;
+  color: var(--text-secondary);
+  font-size: var(--font-size-body);
+  line-height: 1.6;
+}
+
+.nav {
+  display: flex;
+  justify-content: space-between;
+}
+
+.page a {
+  color: var(--text);
+  text-underline-offset: 4px;
+}
+
+.page h2 {
+  margin: 32px 0 var(--space-sm);
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: normal;
+}

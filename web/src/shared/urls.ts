@@ -23,3 +23,9 @@ export function userUrl(userId: number): string {
 export function avatarUrl(userId: number): string {
   return `https://a.ppy.sh/${userId}`
 }
+
+export const repositoryUrl = 'https://github.com/token03/bobert'
+
+export function loginUrl(): string {
+  return `/api/auth/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`
+}
