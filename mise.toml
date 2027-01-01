@@ -14,3 +14,7 @@ run = "docker compose run --build --rm --service-ports --env DEV_USERNAME=tkn ap
 [tasks."dev:web"]
 dir = "web"
 run = "bun run dev"
+
+[tasks."deploy:api"]
+description = "Deploy the pushed server code without changing the model"
+run = "uv run --no-sync deploy"

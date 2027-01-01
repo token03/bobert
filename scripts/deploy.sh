@@ -11,7 +11,7 @@ exec 9>.deploy.lock
 flock -n 9 || { echo 'Another deployment is running' >&2; exit 1; }
 cutover=0
 previous=$(readlink runs/current)
-if [ -e "runs/$version" ]; then
+if [ -n "$version" ] && [ -e "runs/$version" ]; then
     echo "runs/$version already exists" >&2
     exit 1
 fi
@@ -52,7 +52,7 @@ finish() {
     docker builder prune -af || status=1
     if [ "$status" = 0 ]; then
         rm -rf -- "$stage"
-        echo "Deployed $version"
+        echo "Deployed ${version:-code}"
     else
         echo "Deployment files retained at $stage" >&2
     fi
@@ -65,27 +65,34 @@ echo 'Updating code'
 git pull --ff-only
 echo 'Building images while the current containers stay online'
 "${compose[@]}" build
-echo "Fetching changes in $repo@$version"
-mkdir -p "$stage/release/data" "$stage/previous"
-cp -al -- "runs/$previous/." "$stage/release/"
+mkdir -p "$stage/previous"
 for file in "${catalogs[@]}"; do
-    cp -al -- "data/$file" "$stage/release/data/$file"
     cp -al -- "data/$file" "$stage/previous/$file"
 done
-"${compose[@]}" run --rm -T --no-deps --user 0 \
-    -e HF_TOKEN="$(sed -n 's/^HF_TOKEN=//p' .env)" -e HF_HUB_DISABLE_PROGRESS_BARS=1 \
-    -v "$stage/release:/app/release" \
-    api python -m server.release "$repo" "$version" /app/release
+if [ -n "$version" ]; then
+    echo "Fetching changes in $repo@$version"
+    mkdir -p "$stage/release/data"
+    cp -al -- "runs/$previous/." "$stage/release/"
+    for file in "${catalogs[@]}"; do
+        cp -al -- "data/$file" "$stage/release/data/$file"
+    done
+    "${compose[@]}" run --rm -T --no-deps --user 0 \
+        -e HF_TOKEN="$(sed -n 's/^HF_TOKEN=//p' .env)" -e HF_HUB_DISABLE_PROGRESS_BARS=1 \
+        -v "$stage/release:/app/release" \
+        api python -m server.release "$repo" "$version" /app/release
+fi
 echo 'Archiving logs'
 archive_logs
 echo 'Switching API'
 cutover=1
-for file in "${catalogs[@]}"; do
-    replace "$stage/release/data/$file" "data/$file"
-done
-rmdir -- "$stage/release/data"
-mv -- "$stage/release" "runs/$version"
-ln -sfn -- "$version" runs/.current
-mv -Tf -- runs/.current runs/current
+if [ -n "$version" ]; then
+    for file in "${catalogs[@]}"; do
+        replace "$stage/release/data/$file" "data/$file"
+    done
+    rmdir -- "$stage/release/data"
+    mv -- "$stage/release" "runs/$version"
+    ln -sfn -- "$version" runs/.current
+    mv -Tf -- runs/.current runs/current
+fi
 "${compose[@]}" up -d --no-build --pull never --force-recreate --wait --wait-timeout 180 api bot
 cutover=0

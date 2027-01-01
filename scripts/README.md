@@ -23,7 +23,7 @@ Run any of these with `uv run <command>`. Add `--help` to see the options.
 | **Release** | |
 | `build-search` | Build the search box's map list |
 | `publish` | Upload a run to Hugging Face |
-| `deploy` | Put a published release on the server |
+| `deploy` | Put the pushed code, and a published release with `-v`, on the server |
 
 Maps and features live in `data/`, models in `runs/<name>/<mode>/`. `runs/current` points to the one being served.
 
@@ -36,6 +36,8 @@ uv run update v18-mini
 uv run publish v18-mini --tag v18-mini-2026-12-31
 uv run deploy -v v18-mini-2026-12-31
 ```
+
+If only the server code changed, `mise run deploy:api` deploys it and keeps the current model.
 
 `deploy` puts the old version back if the new one doesn't start. Server logs are kept in `backups/server.log.gz` on the server.
 
