@@ -157,7 +157,7 @@ export const rangeFilters: readonly RangeFilterConfig[] = [
     api: ['min_length', 'max_length'],
     label: 'Length',
     name: 'length',
-    stops: evenStops(0, 600, 60),
+    stops: evenStops(0, 480, 60),
     overflowMax: true,
     step: 5,
     largeStep: 30,
