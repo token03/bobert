@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Combobox } from '@base-ui/react/combobox'
-import { ArrowLeft, CaretRight, MagnifyingGlass, Spinner, Star } from '@phosphor-icons/react'
+import { ArrowLeft, Star } from '@phosphor-icons/react'
 import { parseBeatmapIds } from '../../shared/beatmapIds'
 import { formatDifficultyStat, formatLength, formatNumber } from '../../shared/format'
 import type { SearchSet } from './search'
@@ -12,9 +12,6 @@ type Props = {
   mode: Mode
   query: string
   hasSelection: boolean
-  isLoading: boolean
-  buttonClassName: string
-  spinnerClassName: string
   onQuery: (value: string) => void
   onSelect: (value: string) => void
   onRemoveLast: () => void
@@ -29,7 +26,7 @@ function median(values: number[]): number | null {
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
 }
 
-export function BeatmapSearch({ mode, query, hasSelection, isLoading, buttonClassName, spinnerClassName, onQuery, onSelect, onRemoveLast }: Props) {
+export function BeatmapSearch({ mode, query, hasSelection, onQuery, onSelect, onRemoveLast }: Props) {
   const [anchor, setAnchor] = useState<Element | null>(null)
   const [searchResult, setSearchResult] = useState<{ query: string; sets: SearchSet[]; status: string }>({ query: '', sets: [], status: '' })
   const [open, setOpen] = useState(false)
@@ -139,7 +136,7 @@ export function BeatmapSearch({ mode, query, hasSelection, isLoading, buttonClas
       <Combobox.Input
         id="beatmap"
         ref={inputRef}
-        placeholder={hasSelection ? 'Add another beatmap…' : 'Artist, title, mapper, ID or link'}
+        placeholder={hasSelection ? 'add another map' : 'search artist, title, mapper, id or link'}
         enterKeyHint="search"
         autoComplete="off"
         autoCapitalize="none"
@@ -171,17 +168,8 @@ export function BeatmapSearch({ mode, query, hasSelection, isLoading, buttonClas
           }
         }}
       />
-      {query.trim() && !parseBeatmapIds(query) ? (
-        <Combobox.Trigger className={buttonClassName} aria-label="Show matching beatmaps" onClick={() => inputElement.current?.focus()}>
-          <MagnifyingGlass />
-        </Combobox.Trigger>
-      ) : (
-        <button className={buttonClassName} type="submit" disabled={isLoading} aria-label="Recommend">
-          {isLoading ? <Spinner className={spinnerClassName} /> : <MagnifyingGlass />}
-        </button>
-      )}
       <Combobox.Portal>
-        <Combobox.Positioner anchor={anchor} positionMethod="fixed" sideOffset={6} align="start" className={styles.positioner}>
+        <Combobox.Positioner anchor={anchor} positionMethod="fixed" sideOffset={6} align="start" collisionAvoidance={{ align: 'shift' }} className={styles.positioner}>
           <Combobox.Popup className={styles.popup}>
             {selectedSet && (
               <div className={styles.detailHeading}>
@@ -219,7 +207,6 @@ export function BeatmapSearch({ mode, query, hasSelection, isLoading, buttonClas
                     <span data-status={set.status}>{statusLabel(set.status)}</span>
                     <small>{set.diffs.length} {set.diffs.length === 1 ? 'difficulty' : 'difficulties'}</small>
                   </span>
-                  <CaretRight className={styles.chevron} aria-hidden="true" data-single={set.diffs.length === 1} />
                 </Combobox.Item>
               ))}
             </Combobox.List>

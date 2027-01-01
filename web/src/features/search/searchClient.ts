@@ -1,10 +1,9 @@
 import type { Mode } from '../../shared/types'
-import type { CatalogStats, SearchSet } from './search'
+import type { SearchSet } from './search'
 
 export type SearchRequest = { mode: Mode } & (
   | { type: 'search'; query: string }
   | { type: 'title'; beatmapId: number }
-  | { type: 'stats' }
 )
 type SearchReply = { id: number; result?: unknown; error?: string }
 
@@ -44,8 +43,4 @@ export function searchBeatmaps(query: string, mode: Mode): Promise<SearchSet[]> 
 
 export function lookupBeatmapTitle(beatmapId: number, mode: Mode): Promise<string | null> {
   return send({ type: 'title', beatmapId, mode })
-}
-
-export function fetchCatalogStats(mode: Mode): Promise<CatalogStats> {
-  return send({ type: 'stats', mode })
 }
