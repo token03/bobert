@@ -110,7 +110,7 @@ export function ResultBeatmapCard({ beatmap, mods, onCopy, onSearch, isLoading, 
                 <div className={styles['result-meta-details']}>
                   {'score' in beatmap ? (
                     <span className={styles['match-score']}>
-                      {mods === undefined ? `${formatMatch(beatmap.score)} match` : <>{formatFixedNumber(beatmap.difficulties[mods]?.pp ?? null, 0)}pp <span className={styles['pp-grade']}>SS</span></>}
+                      {mods === undefined ? `${formatMatch(beatmap.score)} match` : <>{formatFixedNumber(beatmap.difficulties[mods]?.pp ?? null, 0)}pp <span className={styles['pp-grade']}>for SS</span></>}
                     </span>
                   ) : beatmap.play_count != null ? (
                     <span className={styles['match-score']}>{formatCount(beatmap.play_count)} plays</span>
