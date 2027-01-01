@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Slider } from '@base-ui/react/slider'
 import type { Histogram } from '../../shared/types'
+import { SlopeDither } from './Dither'
 import { InlineFilter } from './InlineFilter'
 import { formatRange, roundTo } from './rangeFilters'
 import type { Range, RangeFilterConfig } from './rangeFilters'
@@ -84,6 +85,7 @@ export function RangeFilter({ config, histogram, min, max, onValueCommit }: Rang
 
 const sliderResolution = 1000
 const labelInterval = 2
+const minBarHeight = 0.14
 const stepKeys: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, PageUp: 1, ArrowLeft: -1, ArrowDown: -1, PageDown: -1 }
 
 function toPosition(value: number, stops: readonly number[]) {
@@ -216,12 +218,19 @@ type RangeBarsProps = {
 function RangeBars({ bars, histogram, value, handlers }: RangeBarsProps) {
   const counts = bars.map((bar) => histogram ? countBetween(bar, histogram) : 0)
   const peak = Math.max(1, ...counts)
+  const heights = counts.map((count) => Math.max(minBarHeight, Math.sqrt(count / peak)))
 
   return (
     <span className={styles['range-bars']} {...handlers}>
       {bars.map(([low, high], index) => (
         <span key={low} className={styles['range-bar']} data-in-range={(low < value[1] && high > value[0]) || undefined}>
-          <span style={{ height: `${Math.sqrt(counts[index] / peak) * 100}%` }} />
+          <span>
+            <SlopeDither
+              previous={heights[index - 1] ?? heights[index]}
+              height={heights[index]}
+              next={heights[index + 1] ?? heights[index]}
+            />
+          </span>
         </span>
       ))}
     </span>

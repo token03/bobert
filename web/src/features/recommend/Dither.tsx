@@ -2,7 +2,6 @@ import styles from './Dither.module.css'
 
 type Tone = (x: number, y: number, aspect: number) => number
 
-const cellSize = 2
 const matrixSize = 8
 
 function bayer(x: number, y: number, size: number): number {
@@ -16,7 +15,8 @@ const thresholds = Array.from({ length: matrixSize }, (_, y) => (
   Array.from({ length: matrixSize }, (_, x) => (bayer(x, y, matrixSize) + 0.5) / matrixSize ** 2)
 ))
 
-function drawDither(canvas: HTMLCanvasElement, tone: Tone) {
+function drawDither(canvas: HTMLCanvasElement, tone: Tone, dotSize: number) {
+  const cellSize = Math.max(1, Math.round(dotSize * devicePixelRatio)) / devicePixelRatio
   const { clientWidth, clientHeight } = canvas.parentElement!
   const columns = Math.ceil(clientWidth / cellSize)
   const rows = Math.ceil(clientHeight / cellSize)
@@ -36,8 +36,8 @@ function drawDither(canvas: HTMLCanvasElement, tone: Tone) {
   }
 }
 
-function Dither({ tone }: { tone: Tone }) {
-  return <canvas ref={(canvas) => { if (canvas) drawDither(canvas, tone) }} className={styles['dither']} aria-hidden="true" />
+function Dither({ tone, dotSize = 2 }: { tone: Tone; dotSize?: number }) {
+  return <canvas ref={(canvas) => { if (canvas) drawDither(canvas, tone, dotSize) }} className={styles['dither']} aria-hidden="true" />
 }
 
 const diagonalTone: Tone = (x, y, aspect) => 0.5 + (x / aspect + y) / 2
@@ -76,4 +76,20 @@ function dunesTone(seed: number): Tone {
 
 export function DunesDither({ seed }: { seed: number }) {
   return <Dither tone={dunesTone(seed)} />
+}
+
+type Slope = { previous: number; height: number; next: number }
+
+function slopeTone({ previous, height, next }: Slope): Tone {
+  return (x, y, aspect) => {
+    const offset = x / aspect
+    const neighbor = offset < 0 ? previous : next
+    const blend = (1 - Math.cos(offset * Math.PI)) / 2
+    const depth = height + (neighbor - height) * blend - (0.5 - y)
+    return depth > 0 ? 1 - depth * 0.6 : 0
+  }
+}
+
+export function SlopeDither({ previous, height, next }: Slope) {
+  return <Dither tone={slopeTone({ previous, height, next })} dotSize={1} />
 }
