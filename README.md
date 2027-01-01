@@ -12,11 +12,10 @@ It was built for similarity search and recommendation, and the embeddings also w
 
 ![Hit objects become tokens, pass through local and global attention layers, and are mean-pooled into one embedding](docs/assets/architecture.svg)
 
-**Input.** Each hit object is one token, up to 4,096 per map. For osu! that means its position, the distance and direction from the previous object, the time since it, and the shape of the slider path. In mania, a token is a moment where keys are pressed or released. Like in [FT-Transformer](https://arxiv.org/abs/2106.11959), each feature gets its own embedding: a learned periodic one for numbers, a lookup table for categories. These are concatenated and projected into the token.
-
-**Encoder.** The encoder is [ModernBERT](https://arxiv.org/abs/2412.13663)-style. Most layers attend to the 128 objects on either side, and every third layer attends to the whole map.
-
-**Output.** The global layers are mean-pooled and passed through a linear adapter to give a unit-length embedding.
+- Each hit object is one token, built from features like position, jump distance, timing and slider shape.
+- Features are embedded separately and projected into the token, like in [FT-Transformer](https://arxiv.org/abs/2106.11959).
+- The encoder is [ModernBERT](https://arxiv.org/abs/2412.13663)-style, with global attention every third layer and local attention in the rest.
+- The global layers are mean-pooled and passed through a linear adapter to get the embedding.
 
 | Ruleset | Parameters | Layers | Width |
 | --- | ---: | ---: | ---: |
@@ -25,19 +24,13 @@ It was built for similarity search and recommendation, and the embeddings also w
 | catch | 4.7M | 6 | 256 |
 | mania | 29.4M | 9 | 512 |
 
-The released weights are distilled versions with 6 layers and a width of 256, about 4.7M parameters each.
+The released weights have 6 layers and a width of 256, about 4.7M parameters each.
 
 ## Training
 
-**Pretraining** combines three objectives:
-
-- **Masked reconstruction.** 30% of the objects are hidden in short spans. The encoder only sees the rest, and a small decoder predicts the missing features.
-- **Crop contrast.** A short crop of a map should land closer to its own map than to the others in the batch.
-- **Per-object difficulty.** Every token predicts its object's strain values from the star rating algorithm, such as aim, flow and tapping for osu!. These come from [parsecore](https://github.com/Apart-Studio/parsecore).
-
-**Adaptation** freezes the encoder and trains the linear adapter with a contrastive loss. Positive pairs are maps that appear together in osu!collector and osu!stats collections.
-
-**Distillation** prunes the full model's layers, heads and width, then trains the smaller one to match its hidden states and final embeddings.
+- Pretraining hides 30% of the objects and has the model predict them. It also matches short crops to their full map, and predicts each object's strain values from [parsecore](https://github.com/Apart-Studio/parsecore).
+- A linear adapter is then trained on maps that appear together in osu!collector and osu!stats collections.
+- The released weights are pruned and distilled from the full models.
 
 To train your own, you'll need Linux and an NVIDIA GPU:
 

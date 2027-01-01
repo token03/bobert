@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 482" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" fill="none" stroke="#8b8b8b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 456" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" fill="none" stroke="#8b8b8b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
   <title>A map's hit objects become tokens, pass through local and global attention layers, and are mean-pooled into one embedding</title>
   <path d="M104 112C126 88 152 90 176 112" stroke="#8b8b8b" stroke-width="27" opacity=".22"/>
   <path d="M139.715 175.189L204.285 186.811" opacity=".4" stroke-dasharray="1 5"/>
@@ -331,7 +331,7 @@
   <text x="777" y="102.5" font-size="11" font-weight="400" text-anchor="middle" fill="#8b8b8b" stroke="none">adapter</text>
   <text x="126" y="240" font-size="13" font-weight="400" text-anchor="middle" fill="#8b8b8b" stroke="none">hit objects</text>
   <text x="290" y="240" font-size="13" font-weight="400" text-anchor="middle" fill="#8b8b8b" stroke="none">tokens</text>
-  <text x="491" y="240" font-size="13" font-weight="400" text-anchor="middle" fill="#8b8b8b" stroke="none">local and <tspan fill="#ff66aa">global</tspan> attention</text>
+  <text x="491" y="240" font-size="13" font-weight="400" text-anchor="middle" fill="#8b8b8b" stroke="none">local and global attention</text>
   <text x="742" y="240" font-size="13" font-weight="400" text-anchor="middle" fill="#8b8b8b" stroke="none">mean pool</text>
   <text x="831" y="240" font-size="13" font-weight="400" text-anchor="middle" fill="#8b8b8b" stroke="none">embedding</text>
   <path d="M290 249L290 284" stroke-dasharray="1 5" opacity=".8"/>
@@ -341,75 +341,95 @@
   <path d="M480 284L880 284" stroke-width="1" opacity=".6"/>
   <text x="480" y="304" font-size="13" font-weight="600" text-anchor="start" fill="#8b8b8b" stroke="none">encoder block</text>
   <text x="20" y="333" font-size="11.5" font-weight="400" text-anchor="start" fill="#8b8b8b" stroke="none">position</text>
-  <text x="196" y="333" font-size="11.5" font-weight="400" text-anchor="end" fill="#8b8b8b" stroke="none">224, 168</text>
-  <rect x="208" y="324" width="9" height="10" fill="#ff66aa" fill-opacity="0.81" stroke="none"/>
-  <rect x="217" y="324" width="9" height="10" fill="#ff66aa" fill-opacity="0.315" stroke="none"/>
-  <rect x="226" y="324" width="9" height="10" fill="#ff66aa" fill-opacity="0.585" stroke="none"/>
-  <rect x="235" y="324" width="9" height="10" fill="#ff66aa" fill-opacity="0.18" stroke="none"/>
-  <rect x="244" y="324" width="9" height="10" fill="#ff66aa" fill-opacity="0.72" stroke="none"/>
-  <rect x="253" y="324" width="9" height="10" fill="#ff66aa" fill-opacity="0.45" stroke="none"/>
+  <rect x="122" y="324" width="9" height="10" fill="#ff66aa" fill-opacity="0.81" stroke="none"/>
+  <rect x="131" y="324" width="9" height="10" fill="#ff66aa" fill-opacity="0.315" stroke="none"/>
+  <rect x="140" y="324" width="9" height="10" fill="#ff66aa" fill-opacity="0.585" stroke="none"/>
+  <rect x="149" y="324" width="9" height="10" fill="#ff66aa" fill-opacity="0.18" stroke="none"/>
+  <rect x="158" y="324" width="9" height="10" fill="#ff66aa" fill-opacity="0.72" stroke="none"/>
+  <rect x="167" y="324" width="9" height="10" fill="#ff66aa" fill-opacity="0.45" stroke="none"/>
+  <rect x="176" y="324" width="9" height="10" fill="#ff66aa" fill-opacity="0.27" stroke="none"/>
+  <rect x="185" y="324" width="9" height="10" fill="#ff66aa" fill-opacity="0.675" stroke="none"/>
+  <rect x="194" y="324" width="9" height="10" fill="#ff66aa" fill-opacity="0.405" stroke="none"/>
+  <rect x="203" y="324" width="9" height="10" fill="#ff66aa" fill-opacity="0.9" stroke="none"/>
   <text x="20" y="351" font-size="11.5" font-weight="400" text-anchor="start" fill="#8b8b8b" stroke="none">jump distance</text>
-  <text x="196" y="351" font-size="11.5" font-weight="400" text-anchor="end" fill="#8b8b8b" stroke="none">141 px</text>
-  <rect x="208" y="342" width="9" height="10" fill="#ff66aa" fill-opacity="0.45" stroke="none"/>
-  <rect x="217" y="342" width="9" height="10" fill="#ff66aa" fill-opacity="0.27" stroke="none"/>
-  <rect x="226" y="342" width="9" height="10" fill="#ff66aa" fill-opacity="0.675" stroke="none"/>
-  <rect x="235" y="342" width="9" height="10" fill="#ff66aa" fill-opacity="0.405" stroke="none"/>
-  <rect x="244" y="342" width="9" height="10" fill="#ff66aa" fill-opacity="0.9" stroke="none"/>
-  <rect x="253" y="342" width="9" height="10" fill="#ff66aa" fill-opacity="0.225" stroke="none"/>
+  <rect x="122" y="342" width="9" height="10" fill="#ff66aa" fill-opacity="0.45" stroke="none"/>
+  <rect x="131" y="342" width="9" height="10" fill="#ff66aa" fill-opacity="0.27" stroke="none"/>
+  <rect x="140" y="342" width="9" height="10" fill="#ff66aa" fill-opacity="0.675" stroke="none"/>
+  <rect x="149" y="342" width="9" height="10" fill="#ff66aa" fill-opacity="0.405" stroke="none"/>
+  <rect x="158" y="342" width="9" height="10" fill="#ff66aa" fill-opacity="0.9" stroke="none"/>
+  <rect x="167" y="342" width="9" height="10" fill="#ff66aa" fill-opacity="0.225" stroke="none"/>
+  <rect x="176" y="342" width="9" height="10" fill="#ff66aa" fill-opacity="0.54" stroke="none"/>
+  <rect x="185" y="342" width="9" height="10" fill="#ff66aa" fill-opacity="0.81" stroke="none"/>
+  <rect x="194" y="342" width="9" height="10" fill="#ff66aa" fill-opacity="0.315" stroke="none"/>
+  <rect x="203" y="342" width="9" height="10" fill="#ff66aa" fill-opacity="0.585" stroke="none"/>
   <text x="20" y="369" font-size="11.5" font-weight="400" text-anchor="start" fill="#8b8b8b" stroke="none">jump direction</text>
-  <text x="196" y="369" font-size="11.5" font-weight="400" text-anchor="end" fill="#8b8b8b" stroke="none">54°</text>
-  <rect x="208" y="360" width="9" height="10" fill="#ff66aa" fill-opacity="0.225" stroke="none"/>
-  <rect x="217" y="360" width="9" height="10" fill="#ff66aa" fill-opacity="0.54" stroke="none"/>
-  <rect x="226" y="360" width="9" height="10" fill="#ff66aa" fill-opacity="0.81" stroke="none"/>
-  <rect x="235" y="360" width="9" height="10" fill="#ff66aa" fill-opacity="0.315" stroke="none"/>
-  <rect x="244" y="360" width="9" height="10" fill="#ff66aa" fill-opacity="0.585" stroke="none"/>
-  <rect x="253" y="360" width="9" height="10" fill="#ff66aa" fill-opacity="0.18" stroke="none"/>
+  <rect x="122" y="360" width="9" height="10" fill="#ff66aa" fill-opacity="0.225" stroke="none"/>
+  <rect x="131" y="360" width="9" height="10" fill="#ff66aa" fill-opacity="0.54" stroke="none"/>
+  <rect x="140" y="360" width="9" height="10" fill="#ff66aa" fill-opacity="0.81" stroke="none"/>
+  <rect x="149" y="360" width="9" height="10" fill="#ff66aa" fill-opacity="0.315" stroke="none"/>
+  <rect x="158" y="360" width="9" height="10" fill="#ff66aa" fill-opacity="0.585" stroke="none"/>
+  <rect x="167" y="360" width="9" height="10" fill="#ff66aa" fill-opacity="0.18" stroke="none"/>
+  <rect x="176" y="360" width="9" height="10" fill="#ff66aa" fill-opacity="0.72" stroke="none"/>
+  <rect x="185" y="360" width="9" height="10" fill="#ff66aa" fill-opacity="0.45" stroke="none"/>
+  <rect x="194" y="360" width="9" height="10" fill="#ff66aa" fill-opacity="0.27" stroke="none"/>
+  <rect x="203" y="360" width="9" height="10" fill="#ff66aa" fill-opacity="0.675" stroke="none"/>
   <text x="20" y="387" font-size="11.5" font-weight="400" text-anchor="start" fill="#8b8b8b" stroke="none">timing</text>
-  <text x="196" y="387" font-size="11.5" font-weight="400" text-anchor="end" fill="#8b8b8b" stroke="none">180 ms</text>
-  <rect x="208" y="378" width="9" height="10" fill="#ff66aa" fill-opacity="0.18" stroke="none"/>
-  <rect x="217" y="378" width="9" height="10" fill="#ff66aa" fill-opacity="0.72" stroke="none"/>
-  <rect x="226" y="378" width="9" height="10" fill="#ff66aa" fill-opacity="0.45" stroke="none"/>
-  <rect x="235" y="378" width="9" height="10" fill="#ff66aa" fill-opacity="0.27" stroke="none"/>
-  <rect x="244" y="378" width="9" height="10" fill="#ff66aa" fill-opacity="0.675" stroke="none"/>
-  <rect x="253" y="378" width="9" height="10" fill="#ff66aa" fill-opacity="0.405" stroke="none"/>
+  <rect x="122" y="378" width="9" height="10" fill="#ff66aa" fill-opacity="0.18" stroke="none"/>
+  <rect x="131" y="378" width="9" height="10" fill="#ff66aa" fill-opacity="0.72" stroke="none"/>
+  <rect x="140" y="378" width="9" height="10" fill="#ff66aa" fill-opacity="0.45" stroke="none"/>
+  <rect x="149" y="378" width="9" height="10" fill="#ff66aa" fill-opacity="0.27" stroke="none"/>
+  <rect x="158" y="378" width="9" height="10" fill="#ff66aa" fill-opacity="0.675" stroke="none"/>
+  <rect x="167" y="378" width="9" height="10" fill="#ff66aa" fill-opacity="0.405" stroke="none"/>
+  <rect x="176" y="378" width="9" height="10" fill="#ff66aa" fill-opacity="0.9" stroke="none"/>
+  <rect x="185" y="378" width="9" height="10" fill="#ff66aa" fill-opacity="0.225" stroke="none"/>
+  <rect x="194" y="378" width="9" height="10" fill="#ff66aa" fill-opacity="0.54" stroke="none"/>
+  <rect x="203" y="378" width="9" height="10" fill="#ff66aa" fill-opacity="0.81" stroke="none"/>
   <text x="20" y="405" font-size="11.5" font-weight="400" text-anchor="start" fill="#8b8b8b" stroke="none">slider shape</text>
-  <text x="196" y="405" font-size="11.5" font-weight="400" text-anchor="end" fill="#8b8b8b" stroke="none">120 px, curved</text>
-  <rect x="208" y="396" width="9" height="10" fill="#ff66aa" fill-opacity="0.405" stroke="none"/>
-  <rect x="217" y="396" width="9" height="10" fill="#ff66aa" fill-opacity="0.9" stroke="none"/>
-  <rect x="226" y="396" width="9" height="10" fill="#ff66aa" fill-opacity="0.225" stroke="none"/>
-  <rect x="235" y="396" width="9" height="10" fill="#ff66aa" fill-opacity="0.54" stroke="none"/>
-  <rect x="244" y="396" width="9" height="10" fill="#ff66aa" fill-opacity="0.81" stroke="none"/>
-  <rect x="253" y="396" width="9" height="10" fill="#ff66aa" fill-opacity="0.315" stroke="none"/>
+  <rect x="122" y="396" width="9" height="10" fill="#ff66aa" fill-opacity="0.405" stroke="none"/>
+  <rect x="131" y="396" width="9" height="10" fill="#ff66aa" fill-opacity="0.9" stroke="none"/>
+  <rect x="140" y="396" width="9" height="10" fill="#ff66aa" fill-opacity="0.225" stroke="none"/>
+  <rect x="149" y="396" width="9" height="10" fill="#ff66aa" fill-opacity="0.54" stroke="none"/>
+  <rect x="158" y="396" width="9" height="10" fill="#ff66aa" fill-opacity="0.81" stroke="none"/>
+  <rect x="167" y="396" width="9" height="10" fill="#ff66aa" fill-opacity="0.315" stroke="none"/>
+  <rect x="176" y="396" width="9" height="10" fill="#ff66aa" fill-opacity="0.585" stroke="none"/>
+  <rect x="185" y="396" width="9" height="10" fill="#ff66aa" fill-opacity="0.18" stroke="none"/>
+  <rect x="194" y="396" width="9" height="10" fill="#ff66aa" fill-opacity="0.72" stroke="none"/>
+  <rect x="203" y="396" width="9" height="10" fill="#ff66aa" fill-opacity="0.45" stroke="none"/>
   <text x="20" y="423" font-size="11.5" font-weight="400" text-anchor="start" fill="#8b8b8b" stroke="none">object type</text>
-  <text x="196" y="423" font-size="11.5" font-weight="400" text-anchor="end" fill="#8b8b8b" stroke="none">slider</text>
-  <rect x="208" y="414" width="9" height="10" fill="#8b8b8b" fill-opacity="0.315" stroke="none"/>
-  <rect x="217" y="414" width="9" height="10" fill="#8b8b8b" fill-opacity="0.585" stroke="none"/>
-  <rect x="226" y="414" width="9" height="10" fill="#8b8b8b" fill-opacity="0.18" stroke="none"/>
-  <rect x="235" y="414" width="9" height="10" fill="#8b8b8b" fill-opacity="0.72" stroke="none"/>
-  <rect x="244" y="414" width="9" height="10" fill="#8b8b8b" fill-opacity="0.45" stroke="none"/>
-  <rect x="253" y="414" width="9" height="10" fill="#8b8b8b" fill-opacity="0.27" stroke="none"/>
+  <rect x="122" y="414" width="9" height="10" fill="#8b8b8b" fill-opacity="0.315" stroke="none"/>
+  <rect x="131" y="414" width="9" height="10" fill="#8b8b8b" fill-opacity="0.585" stroke="none"/>
+  <rect x="140" y="414" width="9" height="10" fill="#8b8b8b" fill-opacity="0.18" stroke="none"/>
+  <rect x="149" y="414" width="9" height="10" fill="#8b8b8b" fill-opacity="0.72" stroke="none"/>
+  <rect x="158" y="414" width="9" height="10" fill="#8b8b8b" fill-opacity="0.45" stroke="none"/>
+  <rect x="167" y="414" width="9" height="10" fill="#8b8b8b" fill-opacity="0.27" stroke="none"/>
+  <rect x="176" y="414" width="9" height="10" fill="#8b8b8b" fill-opacity="0.675" stroke="none"/>
+  <rect x="185" y="414" width="9" height="10" fill="#8b8b8b" fill-opacity="0.405" stroke="none"/>
+  <rect x="194" y="414" width="9" height="10" fill="#8b8b8b" fill-opacity="0.9" stroke="none"/>
+  <rect x="203" y="414" width="9" height="10" fill="#8b8b8b" fill-opacity="0.225" stroke="none"/>
   <text x="20" y="441" font-size="11.5" font-weight="400" text-anchor="start" fill="#8b8b8b" stroke="none">new combo</text>
-  <text x="196" y="441" font-size="11.5" font-weight="400" text-anchor="end" fill="#8b8b8b" stroke="none">no</text>
-  <rect x="208" y="432" width="9" height="10" fill="#8b8b8b" fill-opacity="0.27" stroke="none"/>
-  <rect x="217" y="432" width="9" height="10" fill="#8b8b8b" fill-opacity="0.675" stroke="none"/>
-  <rect x="226" y="432" width="9" height="10" fill="#8b8b8b" fill-opacity="0.405" stroke="none"/>
-  <rect x="235" y="432" width="9" height="10" fill="#8b8b8b" fill-opacity="0.9" stroke="none"/>
-  <rect x="244" y="432" width="9" height="10" fill="#8b8b8b" fill-opacity="0.225" stroke="none"/>
-  <rect x="253" y="432" width="9" height="10" fill="#8b8b8b" fill-opacity="0.54" stroke="none"/>
-  <path d="M269 324H274V442H269" stroke-width="1"/>
-  <path d="M274 383L291 383"/>
-  <path d="M287 379.5L291 383L287 386.5"/>
-  <rect x="293" y="370" width="50" height="26"/>
-  <text x="318" y="387" font-size="11.5" font-weight="400" text-anchor="middle" fill="#8b8b8b" stroke="none">linear</text>
-  <path d="M343 383L360 383"/>
-  <path d="M356 379.5L360 383L356 386.5"/>
-  <rect x="362" y="370" width="46" height="26"/>
-  <text x="385" y="387" font-size="11.5" font-weight="400" text-anchor="middle" fill="#8b8b8b" stroke="none">conv</text>
-  <path d="M408 383L425 383"/>
+  <rect x="122" y="432" width="9" height="10" fill="#8b8b8b" fill-opacity="0.27" stroke="none"/>
+  <rect x="131" y="432" width="9" height="10" fill="#8b8b8b" fill-opacity="0.675" stroke="none"/>
+  <rect x="140" y="432" width="9" height="10" fill="#8b8b8b" fill-opacity="0.405" stroke="none"/>
+  <rect x="149" y="432" width="9" height="10" fill="#8b8b8b" fill-opacity="0.9" stroke="none"/>
+  <rect x="158" y="432" width="9" height="10" fill="#8b8b8b" fill-opacity="0.225" stroke="none"/>
+  <rect x="167" y="432" width="9" height="10" fill="#8b8b8b" fill-opacity="0.54" stroke="none"/>
+  <rect x="176" y="432" width="9" height="10" fill="#8b8b8b" fill-opacity="0.81" stroke="none"/>
+  <rect x="185" y="432" width="9" height="10" fill="#8b8b8b" fill-opacity="0.315" stroke="none"/>
+  <rect x="194" y="432" width="9" height="10" fill="#8b8b8b" fill-opacity="0.585" stroke="none"/>
+  <rect x="203" y="432" width="9" height="10" fill="#8b8b8b" fill-opacity="0.18" stroke="none"/>
+  <path d="M218 324H223V442H218" stroke-width="1"/>
+  <path d="M223 383L251 383"/>
+  <path d="M247 379.5L251 383L247 386.5"/>
+  <rect x="253" y="370" width="54" height="26"/>
+  <text x="280" y="387" font-size="11.5" font-weight="400" text-anchor="middle" fill="#8b8b8b" stroke="none">linear</text>
+  <path d="M307 383L335 383"/>
+  <path d="M331 379.5L335 383L331 386.5"/>
+  <rect x="337" y="370" width="54" height="26"/>
+  <text x="364" y="387" font-size="11.5" font-weight="400" text-anchor="middle" fill="#8b8b8b" stroke="none">conv</text>
+  <path d="M391 383L425 383"/>
   <path d="M421 379.5L425 383L421 386.5"/>
   <circle cx="436" cy="383" r="9"/>
   <text x="436" y="386.5" font-size="10" font-weight="600" text-anchor="middle" fill="#8b8b8b" stroke="none">8</text>
-  <text x="20" y="470" font-size="11.5" font-weight="400" text-anchor="start" fill="#8b8b8b" stroke="none"><tspan fill="#ff66aa">periodic</tspan> and lookup embeddings, one per feature</text>
   <path d="M480 383L492 383"/>
   <path d="M488 379.5L492 383L488 386.5"/>
   <rect x="493" y="370" width="61" height="26"/>
@@ -437,5 +457,4 @@
   <path d="M697 383V417H853V390"/>
   <path d="M860 383L880 383"/>
   <path d="M876 379.5L880 383L876 386.5"/>
-  <text x="480" y="470" font-size="11.5" font-weight="400" text-anchor="start" fill="#8b8b8b" stroke="none">±128 objects, <tspan fill="#ff66aa">global</tspan> every third layer</text>
 </svg>
