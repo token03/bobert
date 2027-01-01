@@ -193,7 +193,8 @@
 }
 
 .search-actions .mode-controls button {
-  padding-inline: var(--space-md);
+  min-width: 0;
+  padding-inline: var(--space-lg);
   color: var(--text-secondary);
 }
 

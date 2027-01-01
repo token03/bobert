@@ -61,6 +61,7 @@
 }
 
 .filter-controls {
+  gap: var(--space-xs);
   transition: opacity 140ms ease;
 }
 
@@ -71,21 +72,21 @@
 .display-controls {
   display: flex;
   flex: none;
-  gap: var(--space-4xl);
-  padding-left: var(--space-4xl);
+  gap: var(--space-xs);
+  padding-left: var(--space-lg);
 }
 
 .mod-controls {
   display: flex;
+  gap: var(--space-xs);
 }
 
 .control-panel .display-controls button {
-  min-width: 32px;
   height: var(--control-height);
   background: transparent;
   color: var(--text-secondary);
   font-size: var(--font-size-control);
-  padding: 0 var(--space-md);
+  padding: 0 var(--space-lg);
 }
 
 .control-panel .display-controls button:hover,
@@ -102,7 +103,7 @@
 .filter-list {
   display: flex;
   flex: 1;
-  gap: var(--space-lg);
+  gap: var(--space-xs);
   min-width: 0;
   height: calc(var(--control-height) + 3px);
   margin-bottom: -3px;
@@ -267,7 +268,7 @@
   background: transparent;
   color: var(--text-secondary);
   font-size: var(--font-size-control);
-  padding: 0 var(--space-xl);
+  padding: 0 var(--space-lg);
 }
 
 .reset-button:hover,
@@ -296,7 +297,7 @@
 .filter + .filter[data-open]::before,
 .filter[data-open] + .filter::before {
   position: absolute;
-  inset: 8px auto 8px calc(var(--space-lg) / -2);
+  inset: 8px auto 8px calc(var(--space-xs) / -2);
   width: 1px;
   background: var(--separator);
   content: '';
@@ -315,7 +316,7 @@
 }
 
 .filter-trigger[data-active][aria-expanded='false'] {
-  padding-right: 28px;
+  padding-right: 25px;
 }
 
 .filter-trigger:hover,
@@ -337,7 +338,7 @@
 .filter-clear {
   position: absolute;
   top: calc(50% - 1px);
-  right: 6px;
+  right: 3px;
   display: grid;
   place-items: center;
   width: 22px;
@@ -741,6 +742,10 @@
     flex-basis: 100%;
     order: -1;
     padding: 0;
+  }
+
+  .control-panel .display-controls button {
+    min-width: 32px;
   }
 
   .filter-trigger[data-active][aria-expanded='false'] {
