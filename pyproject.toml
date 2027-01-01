@@ -28,9 +28,8 @@ train = [
     "dion",
     "duckdb>=1.5.4",
     "matplotlib>=3.10.6",
-    "numba>=0.61.2",
     "pandas>=2.3.3",
-    "parsecore[fast]",
+    "parsecore-native",
     "plotly>=6.3.0",
     "rapidfuzz>=3.14.5",
     "requests>=2.32.5",
@@ -67,7 +66,7 @@ packages = ["server", "training", "scripts", "core"]
 
 [tool.ruff.lint.per-file-ignores]
 "server/app.py" = ["E402"]
-"scripts/dataset/strains.py" = ["BLE001"]
+"scripts/dataset/map_table.py" = ["BLE001", "S112"]
 "scripts/dataset/object_strains.py" = ["BLE001"]
 
 [tool.uv]
@@ -97,5 +96,5 @@ torch = [
     { index = "pytorch-cu128", group = "train", marker = "platform_machine == 'x86_64'" },
     { index = "pytorch-cpu", group = "serve" },
 ]
-parsecore = { git = "https://github.com/token03/parsecore.git" }
+parsecore-native = { git = "https://github.com/token03/parsecore.git", branch = "native", subdirectory = "native" }
 dion = { git = "https://github.com/microsoft/dion.git", rev = "e64832041d8e01989abf609c9550f6307efbff2a" }

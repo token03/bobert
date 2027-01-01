@@ -97,9 +97,8 @@ train = [
     { name = "duckdb" },
     { name = "matplotlib" },
     { name = "mypy" },
-    { name = "numba" },
     { name = "pandas" },
-    { name = "parsecore", extra = ["fast"], marker = "extra == 'group-6-bobert-train'" },
+    { name = "parsecore-native" },
     { name = "plotly" },
     { name = "rapidfuzz" },
     { name = "requests" },
@@ -135,9 +134,8 @@ train = [
     { name = "duckdb", specifier = ">=1.5.4" },
     { name = "matplotlib", specifier = ">=3.10.6" },
     { name = "mypy", specifier = ">=1.18" },
-    { name = "numba", specifier = ">=0.61.2" },
     { name = "pandas", specifier = ">=2.3.3" },
-    { name = "parsecore", extras = ["fast"], git = "https://github.com/token03/parsecore.git" },
+    { name = "parsecore-native", git = "https://github.com/token03/parsecore.git?subdirectory=native&branch=native" },
     { name = "plotly", specifier = ">=6.3.0" },
     { name = "rapidfuzz", specifier = ">=3.14.5" },
     { name = "requests", specifier = ">=2.32.5" },
@@ -1013,16 +1011,10 @@ wheels = [
 ]
 
 [[package]]
-name = "parsecore"
-version = "1.0.1"
-source = { git = "https://github.com/token03/parsecore.git#495b7f686c6aeaafa79c14f2ad66db9f27fe2e03" }
+name = "parsecore-native"
+version = "0.1.0"
+source = { git = "https://github.com/token03/parsecore.git?subdirectory=native&branch=native#fca53fda3788019d85bb26ac43fb1e1f10689f20" }
 dependencies = [
-    { name = "requests" },
-]
-
-[package.optional-dependencies]
-fast = [
-    { name = "numba" },
     { name = "numpy" },
 ]
 

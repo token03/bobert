@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 import numpy as np
-from parsecore.Performance.rulesets.osu.fast import FastDifficulty
+from parsecore_native import Beatmap
 
 from core.dataset import (
     FeatureStore,
@@ -19,6 +19,7 @@ from core.modes import MODES
 from scripts.common.maps import map_path, read_map
 from scripts.common.paths import BEATMAPS_DIR, DATA_DIR, FEATURES_DIR
 from scripts.common.progress import ProgressLog
+from scripts.dataset.strains import TRAINING_STATS
 
 MAX_PARSE_OBJECTS = {"std": 16_384, "taiko": 16_384, "catch": 16_384, "mania": 65_536}
 MAX_SEQ_LEN = 4096
@@ -30,72 +31,56 @@ def _limit_worker_memory() -> None:
     resource.setrlimit(resource.RLIMIT_DATA, (WORKER_MEMORY_LIMIT, WORKER_MEMORY_LIMIT))
 
 
-def _calculator(mode: str) -> FastDifficulty:
-    calc = FastDifficulty(max_objects=MAX_PARSE_OBJECTS[mode]).mods(0)
+def _extract(mode: str, o: dict[str, np.ndarray]) -> np.ndarray:
     if mode == "std":
-        return (
-            calc.ar(10.0, fixed=True)
-            .cs(4.0, fixed=True)
-            .hp(10.0, fixed=True)
-            .od(10.0, fixed=True)
-        )
-    if mode == "taiko":
-        return calc.od(5.0, fixed=True)
-    if mode == "catch":
-        return calc.cs(4.0, fixed=True)
-    return calc
-
-
-def _extract(mode: str, o) -> np.ndarray:
-    if mode == "std":
-        on_stage = (o.x >= 0) & (o.x <= 512) & (o.y >= 0) & (o.y <= 384)
-        slider = np.maximum(o.aim - o.aim_no_slider, 0.0)
+        on_stage = (o["x"] >= 0) & (o["x"] <= 512) & (o["y"] >= 0) & (o["y"] <= 384)
+        slider = np.maximum(o["aim"] - o["aim_no_slider"], 0.0)
         return np.stack(
             (
-                np.log1p(np.maximum(o.aim, 0.0)),
+                np.log1p(np.maximum(o["aim"], 0.0)),
                 np.log1p(slider),
-                np.log1p(np.maximum(o.snap, 0.0)),
-                np.log1p(np.maximum(o.agility, 0.0)),
-                np.log1p(np.maximum(o.flow, 0.0)),
-                np.log1p(np.maximum(o.tap, 0.0)),
-                np.log1p(np.maximum(o.speed, 0.0)),
-                np.log(np.maximum(o.rhythm, 1.0)),
-                np.log1p(np.maximum(o.reading, 0.0)),
+                np.log1p(np.maximum(o["snap"], 0.0)),
+                np.log1p(np.maximum(o["agility"], 0.0)),
+                np.log1p(np.maximum(o["flow"], 0.0)),
+                np.log1p(np.maximum(o["tap"], 0.0)),
+                np.log1p(np.maximum(o["speed"], 0.0)),
+                np.log(np.maximum(o["rhythm"], 1.0)),
+                np.log1p(np.maximum(o["reading"], 0.0)),
             ),
             axis=-1,
         )[on_stage][:MAX_SEQ_LEN]
     if mode == "taiko":
         return np.stack(
             (
-                np.log1p(np.maximum(o.rhythm, 0.0)),
-                np.log1p(np.maximum(o.reading, 0.0)),
-                np.log1p(np.maximum(o.color, 0.0)),
-                np.log1p(np.maximum(o.stamina, 0.0)),
-                np.log1p(np.maximum(o.mono_stamina, 0.0)),
+                np.log1p(np.maximum(o["rhythm"], 0.0)),
+                np.log1p(np.maximum(o["reading"], 0.0)),
+                np.log1p(np.maximum(o["color"], 0.0)),
+                np.log1p(np.maximum(o["stamina"], 0.0)),
+                np.log1p(np.maximum(o["mono_stamina"], 0.0)),
             ),
             axis=-1,
         )[:MAX_SEQ_LEN]
     if mode == "catch":
-        on_stage = (o.x >= 0) & (o.x <= 512)
+        on_stage = (o["x"] >= 0) & (o["x"] <= 512)
         return np.stack(
             (
-                np.log1p(np.maximum(o.movement * 100.0, 0.0)),
-                np.log1p(np.maximum(o.distance * 100.0, 0.0)),
-                np.log1p(np.maximum(o.anti_flow * 100.0, 0.0)),
-                np.log1p(np.maximum(o.dash * 100.0, 0.0)),
+                np.log1p(np.maximum(o["movement"] * 100.0, 0.0)),
+                np.log1p(np.maximum(o["distance"] * 100.0, 0.0)),
+                np.log1p(np.maximum(o["anti_flow"] * 100.0, 0.0)),
+                np.log1p(np.maximum(o["dash"] * 100.0, 0.0)),
             ),
             axis=-1,
         )[on_stage][:MAX_SEQ_LEN]
     return np.stack(
         (
-            np.log1p(np.maximum(o.individual, 0.0)),
-            np.log1p(np.maximum(o.overall, 0.0)),
-            np.log1p(np.maximum(o.ln_overlap, 0.0)),
-            np.log1p(np.maximum(o.jack, 0.0)),
-            np.log1p(np.maximum(o.stream, 0.0)),
-            np.log1p(np.maximum(o.chord, 0.0)),
-            np.log1p(np.maximum(o.ln_density, 0.0)),
-            np.log1p(np.maximum(o.hand_imbalance, 0.0)),
+            np.log1p(np.maximum(o["individual"], 0.0)),
+            np.log1p(np.maximum(o["overall"], 0.0)),
+            np.log1p(np.maximum(o["ln_overlap"], 0.0)),
+            np.log1p(np.maximum(o["jack"], 0.0)),
+            np.log1p(np.maximum(o["stream"], 0.0)),
+            np.log1p(np.maximum(o["chord"], 0.0)),
+            np.log1p(np.maximum(o["ln_density"], 0.0)),
+            np.log1p(np.maximum(o["hand_imbalance"], 0.0)),
         ),
         axis=-1,
     )[:MAX_SEQ_LEN]
@@ -105,14 +90,14 @@ def _calculate_batch(
     mode: str,
     batch: list[tuple[int, int]],
 ) -> tuple[list[tuple[int, int, bytes]], int, int]:
-    calc = _calculator(mode)
+    stats = TRAINING_STATS[MODES[mode].mode_int]
     entries: list[tuple[int, int, bytes]] = []
     failed = 0
     mismatched = 0
     for beatmap_id, expected_len in batch:
         try:
             data = read_map(map_path(beatmap_id, BEATMAPS_DIR))
-            o = calc.calculate_object_strains_bytes(data)
+            o = Beatmap(data, MAX_PARSE_OBJECTS[mode]).strains(**stats)
             arr = _extract(mode, o)
             if len(arr) != expected_len:
                 mismatched += 1
