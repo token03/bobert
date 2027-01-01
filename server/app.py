@@ -31,6 +31,8 @@ import uvicorn
 torch.set_num_threads(THREAD_COUNT)
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -360,6 +362,17 @@ def osu_unavailable(_: Request, exc: OsuUnavailableError) -> JSONResponse:
         {"detail": str(exc)},
         status_code=503,
         headers={"Retry-After": str(math.ceil(exc.retry_after))},
+    )
+
+
+@app.exception_handler(RequestValidationError)
+def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
+    return JSONResponse(
+        {
+            "detail": "bobert was updated. Please refresh the page.",
+            "errors": jsonable_encoder(exc.errors()),
+        },
+        status_code=422,
     )
 
 

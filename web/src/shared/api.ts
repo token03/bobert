@@ -14,6 +14,11 @@ export class UnavailableBeatmapError extends Error {
   }
 }
 
+function requestError(error: unknown, response: Response): Error {
+  const detail = (error as { detail?: unknown } | undefined)?.detail
+  return new Error(typeof detail === 'string' ? detail : `Request failed with ${response.status}`)
+}
+
 export async function recommendBeatmaps(body: RecommendRequest, signal?: AbortSignal): Promise<Schemas['RecommendResponse']> {
   const { data, error, response } = await client.POST('/api/recommend', {
     body: { ...body, mode: undefined },
@@ -24,25 +29,25 @@ export async function recommendBeatmaps(body: RecommendRequest, signal?: AbortSi
     throw new UnavailableBeatmapError(Number(unavailable[1]))
   }
   if (!data) {
-    throw new Error(typeof (error as { detail?: unknown })?.detail === 'string' ? String((error as { detail?: unknown })?.detail) : `Request failed with ${response.status}`)
+    throw requestError(error, response)
   }
 
   return data
 }
 
 export async function fetchDefaultRecommendations(mode: Mode, mods: ModCombo | undefined, seed: number, signal?: AbortSignal): Promise<Schemas['DefaultRecommendResponse']> {
-  const { data, response } = await client.GET('/api/recommend', { signal, params: { query: { mode, mods, seed } } })
+  const { data, error, response } = await client.GET('/api/recommend', { signal, params: { query: { mode, mods, seed } } })
   if (!data) {
-    throw new Error(`Request failed with ${response.status}`)
+    throw requestError(error, response)
   }
 
   return data
 }
 
 export async function fetchHistograms(mode: Mode, mods: ModCombo): Promise<Record<string, Histogram>> {
-  const { data, response } = await client.GET('/api/histograms/{mode}', { params: { path: { mode }, query: { mods } } })
+  const { data, error, response } = await client.GET('/api/histograms/{mode}', { params: { path: { mode }, query: { mods } } })
   if (!data) {
-    throw new Error(`Request failed with ${response.status}`)
+    throw requestError(error, response)
   }
 
   return data
@@ -56,27 +61,27 @@ function hasSessionHint(): boolean {
 
 export async function fetchSession(): Promise<Schemas['Session'] | null> {
   if (!hasSessionHint()) return null
-  const { data, response } = await client.GET('/api/me')
+  const { data, error, response } = await client.GET('/api/me')
   if (response.status === 401) {
     document.cookie = `${SESSION_HINT_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`
     return null
   }
-  if (!data) throw new Error(`Request failed with ${response.status}`)
+  if (!data) throw requestError(error, response)
   return data
 }
 
 export async function fetchMyGroups(mode: Mode, signal?: AbortSignal): Promise<Schemas['GroupResponse']> {
-  const { data, response } = await client.GET('/api/me/groups', { signal, params: { query: { mode } } })
+  const { data, error, response } = await client.GET('/api/me/groups', { signal, params: { query: { mode } } })
   if (!data) {
-    throw new Error(`Request failed with ${response.status}`)
+    throw requestError(error, response)
   }
 
   return data
 }
 
 export async function logout(): Promise<void> {
-  const { response } = await client.POST('/api/auth/logout')
+  const { error, response } = await client.POST('/api/auth/logout')
   if (!response.ok) {
-    throw new Error(`Request failed with ${response.status}`)
+    throw requestError(error, response)
   }
 }
