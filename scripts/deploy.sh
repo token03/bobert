@@ -5,7 +5,7 @@ stage=$2
 version=$3
 repo=$4
 compose=(docker compose -f compose.yaml -f compose.prod.yaml)
-catalogs=(beatmaps.parquet strains.parquet)
+catalogs=(beatmaps.parquet)
 exec 9>.deploy.lock
 flock -n 9 || { echo 'Another deployment is running' >&2; exit 1; }
 cutover=0

@@ -39,6 +39,7 @@ from starlette.concurrency import run_in_threadpool
 
 from core.modes import MODES, ModeName
 from server import auth
+from server.mods import ModCombo, mod_combo
 from server.osu import (
     MAX_PLAYS,
     BeatmapUnavailableError,
@@ -52,6 +53,7 @@ from server.runtime import (
     RuntimeRegistry,
     metadata_complete,
     metadata_mode,
+    public_summary,
 )
 
 MAX_RECOMMEND_TOP_K = 1000
@@ -78,10 +80,21 @@ class RecommendFilters(BaseModel):
     max_bpm: float | None = Field(default=None, ge=0)
     min_length: float | None = Field(default=None, ge=0)
     max_length: float | None = Field(default=None, ge=0)
-    status: str | None = Field(default=None, max_length=32)
+    status: list[Annotated[str, Field(max_length=32)]] = Field(
+        default_factory=list, max_length=16
+    )
     min_date: str | None = Field(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
     max_date: str | None = Field(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    mods: ModCombo | None = None
+    min_pp: float | None = Field(default=None, ge=0)
+    max_pp: float | None = Field(default=None, ge=0)
     exclude_same_set: bool = True
+
+    @model_validator(mode="after")
+    def check_pp_mods(self) -> Self:
+        if self.mods is None and (self.min_pp is not None or self.max_pp is not None):
+            raise ValueError("min_pp and max_pp require mods")
+        return self
 
 
 class RecommendRequest(BaseModel):
@@ -127,25 +140,40 @@ class BeatmapSummary(BaseModel):
     url: str
 
 
-class ScoredBeatmapSummary(BeatmapSummary):
+class ModDifficulty(BaseModel):
+    stars: float | None
+    pp: float | None
+
+
+class RecommendedBeatmap(BeatmapSummary):
+    difficulties: dict[str, ModDifficulty]
+
+
+class ScoredBeatmap(RecommendedBeatmap):
     score: float
 
 
 class DefaultRecommendResponse(BaseModel):
     count: int
-    results: list[BeatmapSummary]
+    results: list[RecommendedBeatmap]
+
+
+class Histogram(BaseModel):
+    min: int
+    width: int
+    counts: list[int]
 
 
 class RecommendSource(BaseModel):
     beatmap_id: int
     cache: Literal["hit", "miss"]
-    metadata: BeatmapSummary
+    metadata: RecommendedBeatmap
 
 
 class RecommendResponse(BaseModel):
     sources: list[RecommendSource]
     count: int
-    results: list[ScoredBeatmapSummary]
+    results: list[ScoredBeatmap]
 
 
 class PlayerProfile(BaseModel):
@@ -200,11 +228,13 @@ class GroupRequest(BaseModel):
 
 class PlayGroup(BaseModel):
     label: str
+    mods: str
     beatmap_ids: list[int]
 
 
 class GroupResponse(BaseModel):
     groups: list[PlayGroup]
+    ss_pp: list[float]
     sources: list[BeatmapSummary]
     missing: list[int]
 
@@ -343,7 +373,7 @@ def health() -> dict[str, bool]:
 
 
 @app.get("/api/auth/login")
-def login(
+async def login(
     next: Annotated[str, Query(pattern=r"^/([^/\\].*)?$")] = "/",
 ) -> RedirectResponse:
     state = secrets.token_urlsafe(16)
@@ -365,11 +395,15 @@ async def login_callback(request: Request, code: str, state: str) -> RedirectRes
     pending = auth.verify(request.cookies.get(auth.STATE_COOKIE))
     if pending is None or not hmac.compare_digest(pending["state"], state):
         raise HTTPException(status_code=400, detail="login expired; try again")
-    user = await get_osu().identify(code)
+    response = start_session(await get_osu().identify(code), pending["next"])
+    response.delete_cookie(auth.STATE_COOKIE, path="/api/auth")
+    return response
+
+
+def start_session(user: dict[str, Any], destination: str) -> RedirectResponse:
     session = {"user_id": user["user_id"], "username": user["username"]}
     log.info("login user=%s:%s", session["user_id"], session["username"])
-    response = RedirectResponse(pending["next"], status_code=302)
-    response.delete_cookie(auth.STATE_COOKIE, path="/api/auth")
+    response = RedirectResponse(destination, status_code=302)
     response.set_cookie(
         auth.SESSION_COOKIE,
         auth.sign(session, auth.SESSION_SECONDS),
@@ -430,12 +464,25 @@ def search_catalog(request: Request, mode: ModeName) -> Response:
     return response
 
 
+@app.get("/api/histograms/{mode}", response_model=dict[str, Histogram])
+def catalog_histograms(
+    response: Response, mode: ModeName, mods: ModCombo = "nm"
+) -> dict[str, Any]:
+    response.headers["Cache-Control"] = (
+        "public, max-age=604800, stale-while-revalidate=31536000"
+    )
+    return get_runtime(mode).mode_histograms(mods)
+
+
 @app.get("/api/recommend", response_model=DefaultRecommendResponse)
 def default_recommend(
-    response: Response, seed: int | None = None, mode: ModeName = "std"
+    response: Response,
+    seed: int | None = None,
+    mode: ModeName = "std",
+    mods: ModCombo | None = None,
 ) -> dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
-    results = get_runtime(mode).default_summaries(seed)
+    results = get_runtime(mode).default_summaries(seed, mods)
     return {"count": len(results), "results": results}
 
 
@@ -537,7 +584,9 @@ async def recommend(request: Request, payload: RecommendRequest) -> dict[str, An
             {
                 "beatmap_id": beatmap_id,
                 "cache": cache_status,
-                "metadata": runtime.public_summary(beatmap_id, metadata),
+                "metadata": runtime.recommended_summary(
+                    beatmap_id, metadata, payload.filters.mods
+                ),
             }
             for beatmap_id, _, metadata, cache_status in sources
         ],
@@ -619,13 +668,21 @@ def play_groups(mode: str, plays: list[tuple[int, list[str]]]) -> dict[str, Any]
         {beatmap_id: embedding for beatmap_id, (embedding, _) in found.items()},
         runtime.labels,
     )
+    ss_pp = [
+        runtime.difficulty("pp", beatmap_id, mod_combo(mods))
+        for beatmap_id, mods in plays
+    ]
     return {
-        "groups": [{"label": label, "beatmap_ids": ids} for label, ids in groups],
+        "groups": [
+            {"label": label, "mods": mods, "beatmap_ids": ids}
+            for label, mods, ids in groups
+        ],
         "sources": [
-            runtime.public_summary(beatmap_id, metadata)
+            public_summary(beatmap_id, metadata)
             for beatmap_id, (_, metadata) in found.items()
         ],
         "missing": missing,
+        "ss_pp": [pp for pp in ss_pp if pp is not None],
     }
 
 

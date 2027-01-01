@@ -10,6 +10,7 @@ from core.dataset import FeatureStore, feature_path
 from core.index import embed
 from core.modes import MODES
 from scripts.common.paths import FEATURES_DIR, RUNS_DIR
+from scripts.dataset.difficulties import build_difficulties
 from scripts.dataset.features import build_features
 from scripts.dataset.strains import build_strains
 from scripts.search_catalog import build_search
@@ -47,6 +48,8 @@ def rebuild_run(
             excluded=excluded,
         )
         print(f"Embedded {saved:,} maps", flush=True)
+    step("Calculating difficulties")
+    build_difficulties(run, refresh)
     step("Building search")
     build_search(run)
 

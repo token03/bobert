@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import gc
 import json
+import math
 import os
 import random
 import sqlite3
@@ -22,6 +23,7 @@ import pyarrow as pa
 import torch
 
 from core.artifacts import RunArtifacts, checksum, read_labels, validate_run
+from core.difficulties import Difficulties
 from core.index import (
     DENSITY_WEIGHT,
     PackedEmbeddings,
@@ -34,12 +36,12 @@ from core.index import (
 )
 from core.model import BobertEncoder
 from core.modes import MODES
+from server.mods import COMMON_COMBOS, modded_stat
 
 RUN_DIR = Path(os.getenv("BOBERT_RUN_DIR", "/app/runs/current"))
 DATA_DIR = Path(os.getenv("BOBERT_DATA_DIR", "/app/data"))
 CACHE_DB = Path(os.getenv("BOBERT_CACHE_DB", "/app/cache/runtime.sqlite"))
 BEATMAPS_PATH = DATA_DIR / "beatmaps.parquet"
-STRAINS_PATH = DATA_DIR / "strains.parquet"
 FILTERED_SCORE_THRESHOLD = 0.1
 SHORTLIST_ROWS_PER_SET = 16
 COPY_SIMILARITY = 0.99
@@ -49,6 +51,14 @@ DEFAULT_ERA_STARTS = (2018, 2021, 2023)
 DEFAULT_FAVOURITE_PERCENTILE = 0.75
 DEFAULT_MIN_FAVOURITES = 150
 RANKED_STATUS_VALUES = {"1", "2", "3", "4", "ranked", "approved", "qualified", "loved"}
+HISTOGRAM_BINS = {
+    "ar": (0, 10, 1),
+    "cs": (0, 10, 1),
+    "bpm": (60, 320, 20),
+    "total_length": (0, 600, 60),
+    "stars": (0, 12, 1),
+    "pp": (0, 4000, 10),
+}
 STATUS_GROUPS = {
     "ranked": {"1", "2", "3", "ranked", "approved", "qualified"},
     "loved": {"4", "loved"},
@@ -83,13 +93,16 @@ SEARCH_COLUMNS = [
 
 
 FILTER_RANGES = {
-    "difficulty_rating": ("min_sr", "max_sr"),
     "ar": ("min_ar", "max_ar"),
     "cs": ("min_cs", "max_cs"),
     "accuracy": ("min_accuracy", "max_accuracy"),
     "drain": ("min_drain", "max_drain"),
     "bpm": ("min_bpm", "max_bpm"),
     "total_length": ("min_length", "max_length"),
+}
+DIFFICULTY_FILTER_RANGES = {
+    "stars": ("min_sr", "max_sr"),
+    "pp": ("min_pp", "max_pp"),
 }
 
 
@@ -140,7 +153,11 @@ class Candidates:
     scorer: Scorer
     metadata: pl.DataFrame
     set_ids: np.ndarray
-    filter_values: dict[str, np.ndarray]
+    recommendable: np.ndarray
+    mode: str
+    stars: np.ndarray
+    difficulties: Difficulties | None
+    raw_stats: dict[str, np.ndarray]
     status_groups: dict[str, np.ndarray]
     release_dates: np.ndarray
 
@@ -151,6 +168,9 @@ class Candidates:
         penalties: np.ndarray,
         metadata: pl.DataFrame,
         scorer: Scorer,
+        mode: str,
+        stars: np.ndarray,
+        difficulties: Difficulties | None = None,
     ) -> Candidates:
         set_ids = metadata["beatmapset_id"].fill_null(-1).to_numpy().astype(np.int64)
         columns = metadata.select(
@@ -171,15 +191,38 @@ class Candidates:
             scorer=scorer,
             metadata=metadata,
             set_ids=set_ids,
-            filter_values={
-                column: columns[column].to_numpy() for column in FILTER_RANGES
-            },
+            recommendable=(set_ids != -1) & np.isfinite(stars),
+            mode=mode,
+            stars=stars,
+            difficulties=difficulties,
+            raw_stats={column: columns[column].to_numpy() for column in FILTER_RANGES},
             status_groups={group: columns[group].to_numpy() for group in STATUS_GROUPS},
             release_dates=columns["release_date"].to_numpy(),
         )
 
     def vector(self, row: int) -> np.ndarray:
         return unpack_embeddings(self.embeddings, np.array([row]))[0]
+
+    def stat(self, name: str, mods: str) -> np.ndarray:
+        if name in FILTER_RANGES:
+            return modded_stat(name, self.raw_stats[name], self.mode, mods)
+        if name == "stars" and mods == "nm":
+            return self.stars
+        if self.difficulties is None:
+            return np.full(len(self.ids), np.nan, dtype=np.float32)
+        return self.difficulties.column(name, mods)
+
+    def histograms(self, mods: str) -> dict[str, dict[str, Any]]:
+        result = {}
+        for name, (low, high, width) in HISTOGRAM_BINS.items():
+            if name == "ar":
+                hardest = modded_stat(name, np.float32(high), self.mode, mods)
+                high = max(high, math.ceil(hardest))
+            values = self.stat(name, mods)
+            values = values[~np.isnan(values)].clip(low, high)
+            counts, _ = np.histogram(values, np.arange(low, high + width, width))
+            result[name] = {"min": low, "width": width, "counts": counts.tolist()}
+        return result
 
     def status_mask(self, status: str) -> np.ndarray:
         if status in self.status_groups:
@@ -189,18 +232,24 @@ class Candidates:
     def eligible(
         self, filters: Any, source_ids: list[int], source_set_ids: list[int]
     ) -> np.ndarray:
-        eligible = (self.set_ids != -1) & ~np.isin(self.ids, source_ids)
+        eligible = self.recommendable & ~np.isin(self.ids, source_ids)
         if filters.exclude_same_set:
             eligible &= ~np.isin(self.set_ids, source_set_ids)
-        for column, (minimum_field, maximum_field) in FILTER_RANGES.items():
+        ranges = FILTER_RANGES | DIFFICULTY_FILTER_RANGES
+        for name, (minimum_field, maximum_field) in ranges.items():
             minimum = getattr(filters, minimum_field)
             maximum = getattr(filters, maximum_field)
+            if minimum is None and maximum is None:
+                continue
+            values = self.stat(name, filters.mods or "nm")
             if minimum is not None:
-                eligible &= self.filter_values[column] >= minimum
+                eligible &= values >= minimum
             if maximum is not None:
-                eligible &= self.filter_values[column] <= maximum
+                eligible &= values <= maximum
         if filters.status:
-            eligible &= self.status_mask(filters.status.lower())
+            eligible &= np.logical_or.reduce(
+                [self.status_mask(status.lower()) for status in filters.status]
+            )
         if filters.min_date:
             eligible &= self.release_dates >= month_start_us(filters.min_date)
         if filters.max_date:
@@ -335,42 +384,23 @@ class SQLiteCache:
             )
 
 
-class Catalog:
-    def __init__(self):
-        strains = (
-            pl.scan_parquet(STRAINS_PATH)
-            .select("beatmap_id", "actual_stars")
-            .filter(pl.col("actual_stars").is_finite())
-            .sort("beatmap_id")
-            .collect()
-        )
-        self.strain_ids = strains["beatmap_id"].to_numpy()
-        self.strain_stars = strains["actual_stars"].to_numpy()
-        self._strains_join = strains.select(
-            pl.col("beatmap_id").alias("id"), "actual_stars"
-        ).lazy()
-
-    def source_modes(self) -> pl.DataFrame:
-        return pl.scan_parquet(BEATMAPS_PATH).select("id", "mode").collect()
-
-    def mode_beatmaps(self, mode_label: str) -> pl.DataFrame:
-        return (
-            pl.scan_parquet(BEATMAPS_PATH)
-            .select(SEARCH_COLUMNS)
-            .filter(pl.col("mode") == mode_label)
-            .join(self._strains_join, on="id", how="left")
-            .with_columns(
-                pl.coalesce("actual_stars", "difficulty_rating").alias(
-                    "difficulty_rating"
-                )
-            )
-            .drop("actual_stars")
-            .collect()
-        )
+def mode_beatmaps(mode: str, ids: list[int], stars: np.ndarray) -> pl.DataFrame:
+    calculated = pl.DataFrame({"id": ids, "stars": stars}).with_columns(
+        pl.col("stars").fill_nan(None)
+    )
+    return (
+        pl.scan_parquet(BEATMAPS_PATH)
+        .select(SEARCH_COLUMNS)
+        .filter(pl.col("mode") == MODES[mode].label)
+        .join(calculated.lazy(), on="id", how="left")
+        .with_columns(difficulty_rating=pl.coalesce("stars", "difficulty_rating"))
+        .drop("stars")
+        .collect()
+    )
 
 
 class Runtime:
-    def __init__(self, artifacts: RunArtifacts, catalog: Catalog):
+    def __init__(self, artifacts: RunArtifacts):
         self.mode = artifacts.mode
         self.index = read_index(artifacts)
         self.labels = read_labels(artifacts)
@@ -379,9 +409,9 @@ class Runtime:
             beatmap_id: row for row, beatmap_id in enumerate(self.static_ids)
         }
 
-        self.strain_ids = catalog.strain_ids
-        self.strain_stars = catalog.strain_stars
-        beatmaps = catalog.mode_beatmaps(MODES[self.mode].label)
+        self.difficulties = Difficulties(artifacts.difficulties, self.index.ids)
+        stars = self.difficulties.column("stars", "nm")
+        beatmaps = mode_beatmaps(self.mode, self.static_ids, stars)
         defaults = (
             beatmaps.filter(
                 pl.col("status").is_in(["1", "4"]),
@@ -427,9 +457,13 @@ class Runtime:
             self.index.penalties,
             self.static_metadata,
             self.index.scorer,
+            self.mode,
+            stars,
+            self.difficulties,
         )
+        self.histograms: dict[str, dict[str, Any]] = {}
         self.fallback_defaults = [
-            self.public_summary(int(row["id"]), row)
+            public_summary(int(row["id"]), row)
             for row in beatmaps.join(
                 pl.DataFrame({"id": self.static_ids}), on="id", how="semi"
             )
@@ -442,7 +476,7 @@ class Runtime:
         self.default_pools = [
             [
                 [
-                    self.public_summary(int(row["id"]), row)
+                    public_summary(int(row["id"]), row)
                     for row in defaults.filter(
                         pl.col("difficulty_rating").floor() == star,
                         pl.col("_era") == era,
@@ -494,6 +528,8 @@ class Runtime:
                 * np.array([entry.density for entry in cached], dtype=np.float32),
                 metadata,
                 self.index.scorer,
+                self.mode,
+                metadata["difficulty_rating"].cast(pl.Float32).to_numpy(),
             )
 
     @property
@@ -511,7 +547,14 @@ class Runtime:
                 f"beatmap {beatmap_id} belongs to {metadata_mode(metadata)}, not {self.mode}"
             )
 
-    def default_summaries(self, seed: int | None = None) -> list[dict[str, Any]]:
+    def mode_histograms(self, mods: str) -> dict[str, Any]:
+        if mods not in self.histograms:
+            self.histograms[mods] = self.static.histograms(mods)
+        return self.histograms[mods]
+
+    def default_summaries(
+        self, seed: int | None = None, mods: str | None = None
+    ) -> list[dict[str, Any]]:
         rng = random.Random(seed)
         results = []
         for eras, count in zip(self.default_pools, DEFAULT_COUNTS):
@@ -536,7 +579,13 @@ class Runtime:
                 )
             )
         rng.shuffle(results)
-        return results
+        return [
+            {
+                **summary,
+                "difficulties": self.mod_difficulties(summary["beatmap_id"], mods),
+            }
+            for summary in results
+        ]
 
     def memory_embedding(
         self, beatmap_id: int
@@ -586,20 +635,33 @@ class Runtime:
         self._add_dynamic([entry])
         return embedding
 
-    def star_rating(self, beatmap_id: int) -> float | None:
-        index = int(np.searchsorted(self.strain_ids, beatmap_id))
-        if index >= len(self.strain_ids) or self.strain_ids[index] != beatmap_id:
-            return None
-        return float(self.strain_stars[index])
+    def difficulty(self, stat: str, beatmap_id: int, mods: str) -> float | None:
+        row = self.static_index.get(beatmap_id)
+        return None if row is None else self.difficulties.value(stat, mods, row)
 
-    def public_summary(
-        self, beatmap_id: int, metadata: dict[str, Any]
+    def mod_difficulties(
+        self, beatmap_id: int, mods: str | None
+    ) -> dict[str, dict[str, float | None]]:
+        if beatmap_id not in self.static_index:
+            return {}
+        combos = (
+            COMMON_COMBOS if mods in (None, *COMMON_COMBOS) else (*COMMON_COMBOS, mods)
+        )
+        return {
+            combo: {
+                stat: self.difficulty(stat, beatmap_id, combo)
+                for stat in ("stars", "pp")
+            }
+            for combo in combos
+        }
+
+    def recommended_summary(
+        self, beatmap_id: int, metadata: dict[str, Any], mods: str | None
     ) -> dict[str, Any]:
-        summary = public_summary(beatmap_id, metadata)
-        stars = self.star_rating(beatmap_id)
-        if stars is not None:
-            summary["stars"] = stars
-        return summary
+        return {
+            **public_summary(beatmap_id, metadata),
+            "difficulties": self.mod_difficulties(beatmap_id, mods),
+        }
 
     def search(
         self,
@@ -651,8 +713,10 @@ class Runtime:
 
         results = []
         for score, candidates, row in hits[offset:wanted]:
-            result = self.public_summary(
-                int(candidates.ids[row]), candidates.metadata.row(row, named=True)
+            result = self.recommended_summary(
+                int(candidates.ids[row]),
+                candidates.metadata.row(row, named=True),
+                filters.mods,
             )
             result["score"] = float(score - candidates.penalties[row])
             results.append(result)
@@ -679,16 +743,15 @@ def distinct_positions(
 class RuntimeRegistry:
     def __init__(self):
         selected = validate_run(RUN_DIR)
-        catalog = Catalog()
-        self.source_modes = catalog.source_modes()
+        self.source_modes = (
+            pl.scan_parquet(BEATMAPS_PATH).select("id", "mode").collect()
+        )
         self.runtimes = {}
         inference_semaphore = threading.Semaphore(1)
         for mode, artifacts in selected.items():
-            self.runtimes[mode] = Runtime(artifacts, catalog)
+            self.runtimes[mode] = Runtime(artifacts)
             self.runtimes[mode].inference_semaphore = inference_semaphore
             _release_memory()
-        del catalog
-        _release_memory()
 
     def validate_sources(self, mode: str, ids: list[int]) -> None:
         known = self.source_modes.filter(pl.col("id").is_in(ids))

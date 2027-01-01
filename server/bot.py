@@ -88,7 +88,9 @@ YEAR_MONTH = re.compile(r"(\d{4})(?:-(0[1-9]|1[0-2]))?")
 NUMBER_RANGE = re.compile(r"\.\.|~|(?<=.)-")
 DATE_RANGE = re.compile(r"\.\.|~|-(?=\d{4}|$)")
 RECOMMEND_COMMANDS = frozenset({"!r", "!recommend"})
-FAVOURITE_COMMANDS = frozenset({"!fav", "!favourite", "!favorite", "!favourites", "!favorites"})
+FAVOURITE_COMMANDS = frozenset(
+    {"!fav", "!favourite", "!favorite", "!favourites", "!favorites"}
+)
 SIMILAR_COMMANDS = frozenset({"!sim", "!similar"})
 
 log = logging.getLogger("bobert.bot")
@@ -251,8 +253,6 @@ def parse_query(
         raise ParseError(
             f"Unknown filter '{raw[:32]}'. Try: sr=6-7 bpm>=180 ar=9-10 cs=4 len<3:00 ranked"
         )
-    if len(statuses) > 1:
-        raise ParseError(f"Pick one status: {', '.join(sorted(statuses))}.")
     if any(pair <= mods for pair in INCOMPATIBLE_MODS):
         raise ParseError(f"Can't combine {mods_name(mods)}.")
     for field in FIELDS:
@@ -262,9 +262,10 @@ def parse_query(
     for key in ("min_date", "max_date"):
         if key in filters:
             filters[key] = _month_name(filters[key])
-    status = statuses.pop() if statuses else default_status
-    if status not in (None, "all"):
-        filters["status"] = status
+    if not statuses and default_status:
+        statuses.add(default_status)
+    if statuses and "all" not in statuses:
+        filters["status"] = sorted(statuses)
     return ParsedQuery(frozenset(mods), filters)
 
 
@@ -286,9 +287,7 @@ def plays_with(mods: frozenset[str], play_mods: list[str]) -> bool:
     return not played & DIFFICULTY_MODS
 
 
-def fit_line(
-    results: list[dict[str, Any]], prefix: str = "", suffix: str = ""
-) -> str:
+def fit_line(results: list[dict[str, Any]], prefix: str = "", suffix: str = "") -> str:
     for end_suffix in (suffix, "") if suffix else ("",):
         for count in range(len(results), 0, -1):
             subset = results[:count]
@@ -496,7 +495,9 @@ class Bot:
             return "No favourite maps found for your mode."
         top_stars = [play["stars"] for play in top if play.get("stars") is not None]
         target_sr = statistics.median(top_stars) if top_stars else None
-        fav_ids = [pick_favourite_diff(bset["beatmaps"], target_sr) for bset in fav_sets]
+        fav_ids = [
+            pick_favourite_diff(bset["beatmaps"], target_sr) for bset in fav_sets
+        ]
         return await self._recommend_from_plays(
             player["mode"],
             [{"beatmap_id": bid, "mods": []} for bid in fav_ids],
@@ -581,7 +582,9 @@ class Bot:
 
 def pick_favourite_diff(beatmaps: list[dict[str, Any]], target_sr: float | None) -> int:
     if target_sr is None:
-        return int(max(beatmaps, key=lambda b: float(b.get("stars") or 0.0))["beatmap_id"])
+        return int(
+            max(beatmaps, key=lambda b: float(b.get("stars") or 0.0))["beatmap_id"]
+        )
     return int(
         min(
             beatmaps,

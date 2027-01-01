@@ -16,7 +16,8 @@ CONFIG_FILE = "config.json"
 MODEL_FILE = "model.safetensors"
 EMBEDDINGS_FILE = "embeddings.parquet"
 SEARCH_FILE = "search.bin"
-CATALOGS = ("beatmaps.parquet", "strains.parquet")
+DIFFICULTIES_FILE = "difficulties.safetensors"
+CATALOG_FILE = "beatmaps.parquet"
 
 
 def unit_rows(vectors: np.ndarray) -> np.ndarray:
@@ -68,6 +69,20 @@ class RunArtifacts:
     def search(self) -> Path:
         return self.directory / SEARCH_FILE
 
+    @property
+    def difficulties(self) -> Path:
+        return self.directory / DIFFICULTIES_FILE
+
+    @property
+    def files(self) -> tuple[Path, ...]:
+        return (
+            self.config,
+            self.model,
+            self.embeddings,
+            self.search,
+            self.difficulties,
+        )
+
 
 def run_modes(run: str | Path) -> dict[str, RunArtifacts]:
     modes = {mode: RunArtifacts(Path(run), mode) for mode in MODES}
@@ -91,7 +106,7 @@ def validate_run(run: str | Path) -> dict[str, RunArtifacts]:
     for mode, artifacts in modes.items():
         if read_config(artifacts.config)["model"]["mode"] != mode:
             raise ValueError(f"mode mismatch in {artifacts.directory}")
-        for path in (artifacts.embeddings, artifacts.search):
+        for path in artifacts.files:
             if not path.exists():
                 raise FileNotFoundError(f"{path} is missing")
     return modes
@@ -117,9 +132,7 @@ def read_labels(artifacts: RunArtifacts) -> Labels | None:
         return Labels(names, weight, model.get_tensor("label_head.bias"))
 
 
-def validate_catalogs(path: str | Path) -> None:
-    columns = ({"id", "beatmapset_id"}, {"beatmap_id", "seq_len", "actual_stars"})
-    for name, required in zip(CATALOGS, columns, strict=True):
-        missing = required - set(pq.read_schema(Path(path) / name).names)
-        if missing:
-            raise ValueError(f"{name} is missing columns: {sorted(missing)}")
+def validate_catalog(path: str | Path) -> None:
+    missing = {"id", "beatmapset_id"} - set(pq.read_schema(path).names)
+    if missing:
+        raise ValueError(f"{path} is missing columns: {sorted(missing)}")

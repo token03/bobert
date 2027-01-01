@@ -8,6 +8,7 @@ COLLECTIONS_DIR = DATA_DIR / "collections"
 FEATURES_DIR = DATA_DIR / "features"
 BEATMAPS_PATH = DATA_DIR / "beatmaps.parquet"
 STRAINS_PATH = DATA_DIR / "strains.parquet"
+DIFFICULTIES_PATH = DATA_DIR / "difficulties.parquet"
 
 
 def resolve_path(path: str | Path) -> Path:

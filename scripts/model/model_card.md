@@ -14,7 +14,7 @@ Hit-object sequence encoders and retrieval indices for osu! modes. Each mode has
 |---|---:|---:|---:|
 $rows
 
-`<mode>/embeddings.parquet` holds the beatmap embeddings and CSLS densities, and `search.bin` holds the client search catalog. Metadata catalogs are in `data/`.
+`<mode>/embeddings.parquet` holds the beatmap embeddings and CSLS densities, `difficulties.safetensors` holds stars and SS pp for every mod combination in the same row order, and `search.bin` holds the client search catalog. The metadata catalog is in `data/`.
 
 Export workspace: `$commit`.
 

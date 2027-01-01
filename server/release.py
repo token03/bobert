@@ -4,7 +4,7 @@ from pathlib import Path
 
 from huggingface_hub import HfApi, snapshot_download
 
-from core.artifacts import validate_catalogs, validate_run
+from core.artifacts import CATALOG_FILE, validate_catalog, validate_run
 
 CARD = "README.md"
 
@@ -28,7 +28,7 @@ def fetch(repo: str, revision: str, stage: Path) -> None:
     )
     shutil.rmtree(stage / ".cache")
     validate_run(stage)
-    validate_catalogs(stage / "data")
+    validate_catalog(stage / "data" / CATALOG_FILE)
     print(f"Fetched {repo}@{commit}", flush=True)
 
 

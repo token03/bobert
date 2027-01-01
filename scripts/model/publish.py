@@ -9,8 +9,8 @@ import pyarrow.parquet as pq
 from dotenv import dotenv_values
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi
 
-from core.artifacts import CATALOGS, read_config, validate_catalogs, validate_run
-from scripts.common.paths import DATA_DIR, PROJECT_ROOT, RUNS_DIR
+from core.artifacts import read_config, validate_catalog, validate_run
+from scripts.common.paths import BEATMAPS_PATH, PROJECT_ROOT, RUNS_DIR
 
 CARD_TEMPLATE = Path(__file__).with_name("model_card.md")
 TAG_PATTERN = r"[A-Za-z0-9][A-Za-z0-9._-]*"
@@ -32,7 +32,7 @@ def build_card(repo: str, revision: str, rows: list[str]) -> str:
 def main() -> int:
     env = dotenv_values(PROJECT_ROOT / ".env")
     parser = argparse.ArgumentParser(
-        description="Publish a run and the catalogs to Hugging Face as a tagged release; "
+        description="Publish a run and the beatmap catalog to Hugging Face as a tagged release; "
         "files already on the hub are not uploaded again."
     )
     parser.add_argument("version")
@@ -51,17 +51,11 @@ def main() -> int:
         )
     run = (RUNS_DIR / args.version).resolve()
     modes = validate_run(run)
-    validate_catalogs(DATA_DIR)
-    files = {f"data/{name}": DATA_DIR / name for name in CATALOGS}
+    validate_catalog(BEATMAPS_PATH)
+    files = {f"data/{BEATMAPS_PATH.name}": BEATMAPS_PATH}
     rows = []
     for mode, artifacts in modes.items():
-        paths = [
-            artifacts.config,
-            artifacts.model,
-            artifacts.embeddings,
-            artifacts.search,
-        ]
-        files.update({str(path.relative_to(run)): path for path in paths})
+        files.update({str(path.relative_to(run)): path for path in artifacts.files})
         config = read_config(artifacts.config)["model"]
         maps = pq.read_metadata(artifacts.embeddings).num_rows
         rows.append(
