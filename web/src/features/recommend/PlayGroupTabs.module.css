@@ -1,4 +1,5 @@
 .group-picker {
+  --covers-height: calc(var(--header-height) - 26px);
   display: flex;
   flex: 1;
   align-items: flex-start;
@@ -62,7 +63,8 @@
   grid-auto-rows: 46px;
   gap: 3px;
   width: 100%;
-  height: 46px;
+  height: var(--covers-height);
+  min-height: var(--covers-height);
   overflow: clip;
   opacity: 0.55;
   interpolate-size: allow-keywords;
@@ -134,7 +136,7 @@
 .random-cover {
   position: relative;
   width: 72px;
-  height: 46px;
+  height: var(--covers-height);
   border-radius: 4px;
   overflow: hidden;
   opacity: 0.55;
@@ -160,6 +162,12 @@
   max-height: 80vh;
   overflow-y: auto;
   scrollbar-width: none;
+}
+
+@media (min-width: 761px) and (max-width: 1400px) {
+  .group-covers {
+    grid-auto-rows: minmax(40px, 1fr);
+  }
 }
 
 @media (max-width: 760px) {

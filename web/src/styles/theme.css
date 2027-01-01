@@ -82,6 +82,12 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+@media (min-width: 761px) and (max-width: 1400px) {
+  :root {
+    --header-height: calc(var(--cover-size) + 5px);
+  }
+}
+
 @media (max-width: 1400px) {
   :root {
     --space-page: clamp(12px, calc(10vw - 50px), 108px);

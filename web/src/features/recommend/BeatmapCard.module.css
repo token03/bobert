@@ -25,7 +25,7 @@
 
 .source-card {
   grid-template-columns: clamp(200px, 26vw, 364px) minmax(0, 1fr);
-  height: calc(var(--cover-size) + 5px + var(--header-gap));
+  height: calc(var(--header-height) + var(--header-gap));
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -542,7 +542,6 @@
 @media (min-width: 1401px) {
   .source-card {
     grid-template-columns: 260px minmax(0, 1fr);
-    height: calc(var(--header-height) + var(--header-gap));
   }
 
   .source-card > .cover-preview {
