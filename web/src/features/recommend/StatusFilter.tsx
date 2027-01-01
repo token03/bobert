@@ -1,50 +1,38 @@
 import { useState } from 'react'
-import { Tag } from '@phosphor-icons/react'
-import { FilterPopover } from './FilterPopover'
+import { InlineFilter } from './InlineFilter'
 import { statuses } from './filters'
+import type { RecommendSearch } from './filters'
 import styles from './RecommendForm.module.css'
 
-type Status = (typeof statuses)[number]
-
 type StatusFilterProps = {
-  value: Status | undefined
-  onValueCommit: (value: Status | undefined) => void
+  value: RecommendSearch['status']
+  onValueCommit: (value: RecommendSearch['status']) => void
 }
 
-const statusLabels: Record<Status, string> = { ranked: 'Ranked', loved: 'Loved', unranked: 'Unranked' }
-
-export function StatusFilter({ value, onValueCommit }: StatusFilterProps) {
+export function StatusFilter({ value = [], onValueCommit }: StatusFilterProps) {
   const [open, setOpen] = useState(false)
 
+  function toggle(status: (typeof statuses)[number]) {
+    const next = statuses.filter((option) => value.includes(option) !== (option === status))
+    onValueCommit(next.length ? next : undefined)
+  }
+
   return (
-    <FilterPopover
-      filterKey="status"
+    <InlineFilter
       label="Status"
-      mark={<Tag />}
-      display={value ? statusLabels[value] : 'Status'}
-      active={value !== undefined}
+      name="status"
+      value={value.length ? [value.join(', ')] : null}
       open={open}
       onOpenChange={setOpen}
       onClear={() => onValueCommit(undefined)}
-      popupClassName={styles['status-popover']}
     >
-      <div className={styles['status-options']} role="group" aria-label="Status">
+      <span className={styles['filter-options']} role="group" aria-label="Status">
         {statuses.map((status) => (
-          <button
-            key={status}
-            className={styles['status-option']}
-            type="button"
-            data-status={status}
-            aria-pressed={value === status}
-            onClick={() => {
-              onValueCommit(value === status ? undefined : status)
-              setOpen(false)
-            }}
-          >
-            {statusLabels[status]}
+          <button key={status} className={styles['filter-option']} type="button" aria-pressed={value.includes(status)} onClick={() => toggle(status)}>
+            {status}
           </button>
         ))}
-      </div>
-    </FilterPopover>
+      </span>
+    </InlineFilter>
   )
 }

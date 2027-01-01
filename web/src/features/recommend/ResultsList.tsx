@@ -1,11 +1,12 @@
 import type { CSSProperties } from 'react'
-import type { BeatmapMetadata } from '../../shared/types'
+import type { BeatmapMetadata, ModCombo } from '../../shared/types'
 import { ResultBeatmapCard } from './BeatmapCard'
 import cardStyles from './BeatmapCard.module.css'
 import styles from './ResultsList.module.css'
 
 type ResultsListProps = {
   beatmaps: BeatmapMetadata[]
+  mods: ModCombo | undefined
   onCopy: (beatmapId: number) => Promise<void>
   onSearch: (beatmap: BeatmapMetadata) => Promise<void>
   isLoading: boolean
@@ -14,13 +15,14 @@ type ResultsListProps = {
   isPreviewPlaying: boolean
 }
 
-export function ResultsList({ beatmaps, onCopy, onSearch, isLoading, onPlayPreview, activePreviewSetId, isPreviewPlaying }: ResultsListProps) {
+export function ResultsList({ beatmaps, mods, onCopy, onSearch, isLoading, onPlayPreview, activePreviewSetId, isPreviewPlaying }: ResultsListProps) {
   return (
     <div className={styles['result-list']}>
       {beatmaps.map((beatmap) => (
         <ResultBeatmapCard
           key={beatmap.beatmap_id}
           beatmap={beatmap}
+          mods={mods}
           onCopy={onCopy}
           onSearch={onSearch}
           isLoading={isLoading}
@@ -54,7 +56,6 @@ export function LoadingResultsList({ count = 100 }: { count?: number }) {
               </div>
             </div>
             <div className={cardStyles['stat-strip']}>
-              <div className={cardStyles['result-stat-separator']} aria-hidden="true" />
               <div className={`${cardStyles['stat-row']} ${cardStyles['stat-row-main']}`}>
                 {Array.from({ length: 3 }, (_, stat) => (
                   <div key={stat} className={cardStyles['stat-item']}>

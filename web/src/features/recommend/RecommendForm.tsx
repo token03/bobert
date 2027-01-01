@@ -1,31 +1,38 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Popover } from '@base-ui/react/popover'
-import { useQuery } from '@tanstack/react-query'
-import { ArrowCounterClockwise, X, XCircle } from '@phosphor-icons/react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { X, XCircle } from '@phosphor-icons/react'
 import { modeFromUrl, parseBeatmapIds } from '../../shared/beatmapIds'
-import type { BeatmapMetadata, Mode } from '../../shared/types'
+import { fetchHistograms } from '../../shared/api'
+import type { BeatmapMetadata, Mode, ModCombo } from '../../shared/types'
 import { BeatmapSearch } from '../search/BeatmapSearch'
 import { lookupBeatmapTitle } from '../search/searchClient'
+import { DateFilter } from './DateFilter'
 import { clearFilters, maxBeatmaps } from './filters'
 import type { RecommendSearch } from './filters'
-import { DateRangeFilter } from './DateRangeFilter'
+import { ModSelector } from './ModSelector'
 import { KeyFilter, RangeFilter } from './RangeFilter'
-import { rangeFilters } from './rangeFilters'
+import { histogramStops, playedRange, rangeFilters } from './rangeFilters'
+import type { RangeFilterConfig } from './rangeFilters'
 import { StatusFilter } from './StatusFilter'
 import styles from './RecommendForm.module.css'
 
 type RecommendFormProps = {
   search: RecommendSearch
+  mods: ModCombo | undefined
+  playedPp: readonly number[] | undefined
   sources: BeatmapMetadata[]
   unavailableBeatmapId: number | null
-  isLoading: boolean
+  actions: ReactNode
+  onModsChange: (mods: ModCombo | undefined) => void
   onFiltersChange: (search: RecommendSearch) => void
   onBeatmapsChange: (search: RecommendSearch) => void
   onSubmit: (search: RecommendSearch) => void
   onReset: (search: RecommendSearch) => void
 }
 
-export function RecommendForm({ search, sources, unavailableBeatmapId, isLoading, onFiltersChange, onBeatmapsChange, onSubmit, onReset }: RecommendFormProps) {
+export function RecommendForm({ search, mods, playedPp, sources, unavailableBeatmapId, actions, onModsChange, onFiltersChange, onBeatmapsChange, onSubmit, onReset }: RecommendFormProps) {
   const [beatmapDraft, setBeatmapDraft] = useState('')
   const [beatmapInputError, setBeatmapInputError] = useState<string | null>(null)
   const beatmapTokensRef = useRef<HTMLSpanElement>(null)
@@ -70,23 +77,6 @@ export function RecommendForm({ search, sources, unavailableBeatmapId, isLoading
     onBeatmapsChange(withBeatmaps(ids))
   }
 
-  function submit() {
-    if (!beatmapDraft.trim()) {
-      if (beatmapIds.length) {
-        onSubmit(search)
-      } else {
-        onReset(search)
-      }
-      return
-    }
-    const next = addBeatmaps(beatmapDraft, true)
-    if (next === null) {
-      setBeatmapInputError('Choose a difficulty from search, or enter a beatmap ID or link.')
-    } else if (next) {
-      onSubmit(next)
-    }
-  }
-
   function resetForm() {
     setBeatmapDraft('')
     setBeatmapInputError(null)
@@ -123,61 +113,58 @@ export function RecommendForm({ search, sources, unavailableBeatmapId, isLoading
       className={styles['control-panel']}
       onSubmit={(event) => {
         event.preventDefault()
-        submit()
       }}
     >
       <div className={styles['primary-controls']}>
-        <div className={`${styles.field} ${styles['beatmap-field']} ${styles['search-field']}`}>
-          <label className={styles['sr-only']} htmlFor="beatmap">Search</label>
-          <span className={styles['input-with-status']}>
-            <span className={styles['search-pill']} data-search-anchor data-error={Boolean(beatmapInputError)}>
-              {beatmapIds.length ? (
-                <span ref={beatmapTokensRef} className={styles['beatmap-tokens']} role="list" aria-label="Source beatmaps">
-                  {beatmapIds.map((beatmapId) => (
-                    <BeatmapToken
-                      key={beatmapId}
-                      beatmapId={beatmapId}
-                      mode={search.mode}
-                      source={sources.find((source) => source.beatmap_id === beatmapId)}
-                      unavailable={beatmapId === unavailableBeatmapId}
-                      onRemove={() => removeBeatmaps(beatmapIds.filter((id) => id !== beatmapId))}
-                    />
-                  ))}
+        <div className={styles['search-row']}>
+          <div className={`${styles.field} ${styles['beatmap-field']} ${styles['search-field']}`}>
+            <label className={styles['sr-only']} htmlFor="beatmap">Search</label>
+            <span className={styles['input-with-status']}>
+              <span className={styles['search-pill']} data-error={Boolean(beatmapInputError)}>
+                {beatmapIds.length ? (
+                  <span ref={beatmapTokensRef} className={styles['beatmap-tokens']} role="list" aria-label="Source beatmaps">
+                    {beatmapIds.map((beatmapId) => (
+                      <BeatmapToken
+                        key={beatmapId}
+                        beatmapId={beatmapId}
+                        mode={search.mode}
+                        source={sources.find((source) => source.beatmap_id === beatmapId)}
+                        unavailable={beatmapId === unavailableBeatmapId}
+                        onRemove={() => removeBeatmaps(beatmapIds.filter((id) => id !== beatmapId))}
+                      />
+                    ))}
+                  </span>
+                ) : null}
+                <span className={styles['search-entry']} data-search-anchor>
+                  <BeatmapSearch
+                    mode={search.mode}
+                    query={beatmapDraft}
+                    hasSelection={beatmapIds.length > 0}
+                    onQuery={(value) => {
+                      setBeatmapDraft(value)
+                      setBeatmapInputError(null)
+                    }}
+                    onSelect={(value) => { searchPastedBeatmaps(value, true) }}
+                    onRemoveLast={() => {
+                      if (beatmapIds.length) {
+                        removeBeatmaps(beatmapIds.slice(0, -1))
+                      }
+                    }}
+                  />
                 </span>
-              ) : null}
-              <span className={styles['search-entry']}>
-                <BeatmapSearch
-                  mode={search.mode}
-                  query={beatmapDraft}
-                  hasSelection={beatmapIds.length > 0}
-                  isLoading={isLoading}
-                  buttonClassName={`${styles['primary-button']} ${styles['search-button']}`}
-                  spinnerClassName={styles['spinner-icon']}
-                  onQuery={(value) => {
-                    setBeatmapDraft(value)
-                    setBeatmapInputError(null)
-                  }}
-                  onSelect={(value) => { searchPastedBeatmaps(value, true) }}
-                  onRemoveLast={() => {
-                    if (beatmapIds.length) {
-                      removeBeatmaps(beatmapIds.slice(0, -1))
-                    }
-                  }}
-                />
               </span>
+              {beatmapInputError ? (
+                <>
+                  <span id="beatmap-error" className={styles['sr-only']}>{beatmapInputError}</span>
+                  <FieldErrorPopover label={beatmapInputError} />
+                </>
+              ) : null}
             </span>
-            {beatmapInputError ? (
-              <>
-                <span id="beatmap-error" className={styles['sr-only']}>{beatmapInputError}</span>
-                <FieldErrorPopover label={beatmapInputError} />
-              </>
-            ) : null}
-          </span>
+          </div>
+          {actions}
         </div>
 
-        <div className={styles['search-separator']} aria-hidden="true" />
-
-        <FilterControls search={search} onFiltersChange={onFiltersChange} onReset={resetForm} />
+        <FilterControls search={search} mods={mods} playedPp={playedPp} onModsChange={onModsChange} onFiltersChange={onFiltersChange} onReset={resetForm} />
       </div>
     </form>
   )
@@ -185,53 +172,66 @@ export function RecommendForm({ search, sources, unavailableBeatmapId, isLoading
 
 type FilterControlsProps = {
   search: RecommendSearch
+  mods: ModCombo | undefined
+  playedPp: readonly number[] | undefined
+  onModsChange: (mods: ModCombo | undefined) => void
   onFiltersChange: (search: RecommendSearch) => void
   onReset: () => void
 }
 
-export function FilterControls({ search, onFiltersChange, onReset }: FilterControlsProps) {
-  const [resetAnimation, setResetAnimation] = useState(0)
+export function FilterControls({ search, mods, playedPp, onModsChange, onFiltersChange, onReset }: FilterControlsProps) {
+  const shownMods = mods ?? 'nm'
+  const histograms = useQuery({
+    queryKey: ['histograms', search.mode, shownMods],
+    queryFn: () => fetchHistograms(search.mode, shownMods),
+    placeholderData: keepPreviousData,
+    staleTime: Infinity,
+  })
+
+  function rangeScale(config: RangeFilterConfig) {
+    const histogram = histograms.data?.[config.stat]
+    if (config.key === 'pp' && playedPp?.length) {
+      return playedRange(playedPp)
+    }
+    if (config.key === 'ar' && histogram) {
+      return { stops: histogramStops(histogram), histogram }
+    }
+    return { stops: config.stops, histogram }
+  }
 
   return (
     <div className={styles['filter-controls']}>
-      {rangeFilters.map((config) => {
-        if (config.key === 'ar' && search.mode !== 'std' && search.mode !== 'catch') return null
-        if (config.key === 'cs' && search.mode === 'taiko') return null
-        if (config.key === 'cs' && search.mode === 'mania') {
-          return <KeyFilter key={config.key} min={search.minCs} max={search.maxCs} onValueCommit={(minCs, maxCs) => onFiltersChange({ ...search, minCs, maxCs })} />
-        }
-        return (
-          <RangeFilter
-            key={config.key}
-            config={config}
-            mode={search.mode}
-            min={search[config.params[0]]}
-            max={search[config.params[1]]}
-            onValueCommit={(min, max) => onFiltersChange({ ...search, [config.params[0]]: min, [config.params[1]]: max })}
-          />
-        )
-      })}
+      <div className={styles['filter-list']}>
+        {rangeFilters.map((config) => {
+          if (config.key === 'ar' && search.mode !== 'std' && search.mode !== 'catch') return null
+          if (config.key === 'cs' && search.mode === 'taiko') return null
+          if (config.key === 'cs' && search.mode === 'mania') {
+            return <KeyFilter key={config.key} min={search.minCs} max={search.maxCs} onValueCommit={(minCs, maxCs) => onFiltersChange({ ...search, minCs, maxCs })} />
+          }
+          const { stops, histogram } = rangeScale(config)
+          return (
+            <RangeFilter
+              key={config.key}
+              histogram={histogram}
+              config={{ ...config, stops }}
+              min={search[config.params[0]]}
+              max={search[config.params[1]]}
+              onValueCommit={(min, max) => onFiltersChange({
+                ...search,
+                ...(config.key === 'pp' ? { mods: shownMods } : null),
+                [config.params[0]]: min,
+                [config.params[1]]: max,
+              })}
+            />
+          )
+        })}
 
-      <DateRangeFilter
-        min={search.minDate}
-        max={search.maxDate}
-        onValueCommit={(minDate, maxDate) => onFiltersChange({ ...search, minDate, maxDate })}
-      />
+        <DateFilter minDate={search.minDate} maxDate={search.maxDate} onValueCommit={(range) => onFiltersChange({ ...search, ...range })} />
+        <StatusFilter value={search.status} onValueCommit={(status) => onFiltersChange({ ...search, status })} />
+      </div>
 
-      <StatusFilter value={search.status} onValueCommit={(status) => onFiltersChange({ ...search, status })} />
-
-      <button
-        className={styles['ghost-button']}
-        data-filter="reset"
-        type="button"
-        onClick={() => {
-          setResetAnimation((animation) => animation + 1)
-          onReset()
-        }}
-      >
-        <ArrowCounterClockwise key={resetAnimation} data-reset-animate={resetAnimation > 0 || undefined} />
-        <span className={styles['sr-only']}>Reset</span>
-      </button>
+      <ModSelector value={mods} onValueChange={onModsChange} />
+      <button className={styles['reset-button']} type="button" onClick={onReset}>reset</button>
     </div>
   )
 }

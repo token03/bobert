@@ -1,6 +1,6 @@
 import createClient from 'openapi-fetch'
 import type { components, paths } from './schema'
-import type { Mode, RecommendRequest } from './types'
+import type { Histogram, ModCombo, Mode, RecommendRequest } from './types'
 
 const client = createClient<paths>()
 type Schemas = components['schemas']
@@ -30,8 +30,17 @@ export async function recommendBeatmaps(body: RecommendRequest, signal?: AbortSi
   return data
 }
 
-export async function fetchDefaultRecommendations(mode: Mode, signal?: AbortSignal): Promise<Schemas['DefaultRecommendResponse']> {
-  const { data, response } = await client.GET('/api/recommend', { signal, params: { query: { mode } } })
+export async function fetchDefaultRecommendations(mode: Mode, mods: ModCombo | undefined, seed: number, signal?: AbortSignal): Promise<Schemas['DefaultRecommendResponse']> {
+  const { data, response } = await client.GET('/api/recommend', { signal, params: { query: { mode, mods, seed } } })
+  if (!data) {
+    throw new Error(`Request failed with ${response.status}`)
+  }
+
+  return data
+}
+
+export async function fetchHistograms(mode: Mode, mods: ModCombo): Promise<Record<string, Histogram>> {
+  const { data, response } = await client.GET('/api/histograms/{mode}', { params: { path: { mode }, query: { mods } } })
   if (!data) {
     throw new Error(`Request failed with ${response.status}`)
   }

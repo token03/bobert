@@ -21,6 +21,14 @@ select {
   font: inherit;
 }
 
+:focus-visible {
+  outline: none;
+}
+
+button {
+  user-select: none;
+}
+
 svg {
   stroke: currentColor;
   stroke-width: 6;

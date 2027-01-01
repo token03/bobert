@@ -140,6 +140,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/histograms/{mode}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Catalog Histograms */
+        get: operations["catalog_histograms_api_histograms__mode__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recommend": {
         parameters: {
             query?: never;
@@ -184,6 +201,23 @@ export interface paths {
         };
         /** Top Plays */
         get: operations["top_plays_api_users__user_id__top_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{user_id}/favourites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** User Favourites */
+        get: operations["user_favourites_api_users__user_id__favourites_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -270,7 +304,26 @@ export interface components {
             /** Count */
             count: number;
             /** Results */
-            results: components["schemas"]["BeatmapSummary"][];
+            results: components["schemas"]["RecommendedBeatmap"][];
+        };
+        /** FavouriteBeatmap */
+        FavouriteBeatmap: {
+            /** Beatmap Id */
+            beatmap_id: number;
+            /** Stars */
+            stars?: number | null;
+        };
+        /** FavouriteBeatmapset */
+        FavouriteBeatmapset: {
+            /** Beatmapset Id */
+            beatmapset_id: number;
+            /** Beatmaps */
+            beatmaps: components["schemas"]["FavouriteBeatmap"][];
+        };
+        /** FavouritesResponse */
+        FavouritesResponse: {
+            /** Beatmapsets */
+            beatmapsets: components["schemas"]["FavouriteBeatmapset"][];
         };
         /** GroupPlay */
         GroupPlay: {
@@ -293,6 +346,8 @@ export interface components {
         GroupResponse: {
             /** Groups */
             groups: components["schemas"]["PlayGroup"][];
+            /** Ss Pp */
+            ss_pp: number[];
             /** Sources */
             sources: components["schemas"]["BeatmapSummary"][];
             /** Missing */
@@ -302,6 +357,22 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** Histogram */
+        Histogram: {
+            /** Min */
+            min: number;
+            /** Width */
+            width: number;
+            /** Counts */
+            counts: number[];
+        };
+        /** ModDifficulty */
+        ModDifficulty: {
+            /** Stars */
+            stars: number | null;
+            /** Pp */
+            pp: number | null;
         };
         /** Play */
         Play: {
@@ -313,6 +384,8 @@ export interface components {
             accuracy: number;
             /** Rank */
             rank: string;
+            /** Stars */
+            stars?: number | null;
             /** Mods */
             mods: string[];
             /** Ended At */
@@ -322,6 +395,8 @@ export interface components {
         PlayGroup: {
             /** Label */
             label: string;
+            /** Mods */
+            mods: string;
             /** Beatmap Ids */
             beatmap_ids: number[];
         };
@@ -375,11 +450,17 @@ export interface components {
             /** Max Length */
             max_length?: number | null;
             /** Status */
-            status?: string | null;
+            status?: string[];
             /** Min Date */
             min_date?: string | null;
             /** Max Date */
             max_date?: string | null;
+            /** Mods */
+            mods?: ("nm" | "ez" | "hd" | "ezhd" | "ht" | "ezht" | "hdht" | "ezhdht" | "dt" | "ezdt" | "hddt" | "ezhddt" | "hr" | "hdhr" | "hthr" | "hdhthr" | "dthr" | "hddthr" | "fl" | "ezfl" | "hdfl" | "ezhdfl" | "htfl" | "ezhtfl" | "hdhtfl" | "ezhdhtfl" | "dtfl" | "ezdtfl" | "hddtfl" | "ezhddtfl" | "hrfl" | "hdhrfl" | "hthrfl" | "hdhthrfl" | "dthrfl" | "hddthrfl") | null;
+            /** Min Pp */
+            min_pp?: number | null;
+            /** Max Pp */
+            max_pp?: number | null;
             /**
              * Exclude Same Set
              * @default true
@@ -397,6 +478,11 @@ export interface components {
              * @default 20
              */
             top_k: number;
+            /**
+             * Offset
+             * @default 0
+             */
+            offset: number;
             filters?: components["schemas"]["RecommendFilters"];
             /**
              * Distinct
@@ -411,7 +497,7 @@ export interface components {
             /** Count */
             count: number;
             /** Results */
-            results: components["schemas"]["ScoredBeatmapSummary"][];
+            results: components["schemas"]["ScoredBeatmap"][];
         };
         /** RecommendSource */
         RecommendSource: {
@@ -422,10 +508,10 @@ export interface components {
              * @enum {string}
              */
             cache: "hit" | "miss";
-            metadata: components["schemas"]["BeatmapSummary"];
+            metadata: components["schemas"]["RecommendedBeatmap"];
         };
-        /** ScoredBeatmapSummary */
-        ScoredBeatmapSummary: {
+        /** RecommendedBeatmap */
+        RecommendedBeatmap: {
             /**
              * Mode
              * @enum {string}
@@ -475,6 +561,66 @@ export interface components {
             release_date: string | null;
             /** Url */
             url: string;
+            /** Difficulties */
+            difficulties: {
+                [key: string]: components["schemas"]["ModDifficulty"];
+            };
+        };
+        /** ScoredBeatmap */
+        ScoredBeatmap: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "std" | "taiko" | "catch" | "mania";
+            /** Beatmap Id */
+            beatmap_id: number;
+            /** Beatmapset Id */
+            beatmapset_id: number | null;
+            /** Artist */
+            artist: string | null;
+            /** Title */
+            title: string | null;
+            /** Creator */
+            creator: string | null;
+            /** User Id */
+            user_id: number | null;
+            /** Version */
+            version: string | null;
+            /** Status */
+            status: string | number | null;
+            /** Stars */
+            stars: number | null;
+            /** Ar */
+            ar: number | null;
+            /** Cs */
+            cs: number | null;
+            /** Accuracy */
+            accuracy: number | null;
+            /** Drain */
+            drain: number | null;
+            /** Bpm */
+            bpm: number | null;
+            /** Total Length */
+            total_length: number | null;
+            /** Play Count */
+            play_count: number | null;
+            /** Favourite Count */
+            favourite_count: number | null;
+            /** Last Updated */
+            last_updated: string | null;
+            /** Ranked Date */
+            ranked_date: string | null;
+            /** Submitted Date */
+            submitted_date: string | null;
+            /** Release Date */
+            release_date: string | null;
+            /** Url */
+            url: string;
+            /** Difficulties */
+            difficulties: {
+                [key: string]: components["schemas"]["ModDifficulty"];
+            };
             /** Score */
             score: number;
         };
@@ -714,11 +860,47 @@ export interface operations {
             };
         };
     };
+    catalog_histograms_api_histograms__mode__get: {
+        parameters: {
+            query?: {
+                mods?: "nm" | "ez" | "hd" | "ezhd" | "ht" | "ezht" | "hdht" | "ezhdht" | "dt" | "ezdt" | "hddt" | "ezhddt" | "hr" | "hdhr" | "hthr" | "hdhthr" | "dthr" | "hddthr" | "fl" | "ezfl" | "hdfl" | "ezhdfl" | "htfl" | "ezhtfl" | "hdhtfl" | "ezhdhtfl" | "dtfl" | "ezdtfl" | "hddtfl" | "ezhddtfl" | "hrfl" | "hdhrfl" | "hthrfl" | "hdhthrfl" | "dthrfl" | "hddthrfl";
+            };
+            header?: never;
+            path: {
+                mode: "std" | "taiko" | "catch" | "mania";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: components["schemas"]["Histogram"];
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     default_recommend_api_recommend_get: {
         parameters: {
             query?: {
                 seed?: number | null;
                 mode?: "std" | "taiko" | "catch" | "mania";
+                mods?: ("nm" | "ez" | "hd" | "ezhd" | "ht" | "ezht" | "hdht" | "ezhdht" | "dt" | "ezdt" | "hddt" | "ezhddt" | "hr" | "hdhr" | "hthr" | "hdhthr" | "dthr" | "hddthr" | "fl" | "ezfl" | "hdfl" | "ezhdfl" | "htfl" | "ezhtfl" | "hdhtfl" | "ezhdhtfl" | "dtfl" | "ezdtfl" | "hddtfl" | "ezhddtfl" | "hrfl" | "hdhrfl" | "hthrfl" | "hdhthrfl" | "dthrfl" | "hddthrfl") | null;
             };
             header?: never;
             path?: never;
@@ -831,6 +1013,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlaysResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    user_favourites_api_users__user_id__favourites_get: {
+        parameters: {
+            query?: {
+                mode?: "std" | "taiko" | "catch" | "mania";
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavouritesResponse"];
                 };
             };
             /** @description Validation Error */

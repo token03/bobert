@@ -1,141 +1,150 @@
 import { useState } from 'react'
-import type { KeyboardEvent, MouseEvent } from 'react'
+import type { KeyboardEvent } from 'react'
 import { Slider } from '@base-ui/react/slider'
-import { Select } from '@base-ui/react/select'
-import { CaretDown, X } from '@phosphor-icons/react'
-import { useQuery } from '@tanstack/react-query'
-import type { Mode } from '../../shared/types'
-import { fetchCatalogStats } from '../search/searchClient'
-import type { CatalogHistogram } from '../search/search'
-import { FilterPopover } from './FilterPopover'
-import { sliderResolution } from './rangeFilters'
-import type { RangeFilterConfig } from './rangeFilters'
+import type { Histogram } from '../../shared/types'
+import { InlineFilter } from './InlineFilter'
+import { formatRange, roundTo } from './rangeFilters'
+import type { Range, RangeFilterConfig } from './rangeFilters'
+import { useChunkDrag } from './useChunkDrag'
 import styles from './RecommendForm.module.css'
 
-type Range = readonly [number, number]
-
 type RangeFilterProps = {
-  mode: Mode
   config: RangeFilterConfig
+  histogram: Histogram | undefined
   min: number | undefined
   max: number | undefined
   onValueCommit: (min: number | undefined, max: number | undefined) => void
 }
 
+const keyCounts = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+const keyChunks = keyCounts.map((keys) => [keys, keys] as const)
+
 export function KeyFilter({ min, max, onValueCommit }: Pick<RangeFilterProps, 'min' | 'max' | 'onValueCommit'>) {
-  const active = min !== undefined || max !== undefined
-  const display = active ? min === max ? `${min}K` : `${min ?? 1}–${max ?? 10}K` : 'Any'
+  const [open, setOpen] = useState(false)
+  const value: Range | null = min === undefined || max === undefined ? null : [min, max]
+  const { dragged, handlers } = useChunkDrag(keyChunks, select)
+  const selected = dragged ?? value
+
+  function select([low, high]: Range) {
+    if (low === min && high === max) {
+      onValueCommit(undefined, undefined)
+    } else {
+      onValueCommit(low, high)
+    }
+  }
 
   return (
-    <Select.Root value={min === max ? min ?? 0 : null} onValueChange={(value) => {
-      if (value !== null) onValueCommit(value || undefined, value || undefined)
-    }}>
-      <span className={styles['range-filter-wrap']} data-active={active || undefined} data-filter="cs">
-        <Select.Trigger className={styles['range-filter-trigger']} data-active={active || undefined} aria-label={`Key count: ${display}`}>
-          <span className={styles['range-trigger-mark']} aria-hidden="true">KY</span>
-          <Select.Value className={styles['range-trigger-value']}>{display}</Select.Value>
-          {!active ? <CaretDown className={styles['range-trigger-chevron']} aria-hidden="true" /> : null}
-        </Select.Trigger>
-        {active ? (
-          <button className={styles['range-trigger-clear']} type="button" onClick={() => onValueCommit(undefined, undefined)} aria-label="Clear Key count filter">
-            <X />
+    <InlineFilter
+      label="Key count"
+      name="keys"
+      value={!value ? null : min === max ? [`${min}K`] : [String(min), `${max}K`]}
+      open={open}
+      onOpenChange={setOpen}
+      onClear={() => onValueCommit(undefined, undefined)}
+    >
+      <span className={styles['key-strip']} role="group" aria-label="Key count" {...handlers}>
+        {keyCounts.map((keys) => (
+          <button
+            key={keys}
+            className={styles['key-option']}
+            type="button"
+            aria-label={`${keys}K`}
+            aria-pressed={selected !== null && keys >= selected[0] && keys <= selected[1]}
+            onClick={(event) => {
+              const fromKeyboard = event.detail === 0
+              if (fromKeyboard) {
+                select([keys, keys])
+              }
+            }}
+          >
+            {keys}
           </button>
-        ) : null}
+        ))}
       </span>
-      <Select.Portal>
-        <Select.Positioner className={styles['select-positioner']} sideOffset={6} alignItemWithTrigger={false}>
-          <Select.Popup className={styles['select-popup']}>
-            <Select.List className={styles['select-list']}>
-              {Array.from({ length: 11 }, (_, keys) => (
-                <Select.Item className={styles['select-item']} key={keys} value={keys}>
-                  <Select.ItemText>{keys ? `${keys}K` : 'Any'}</Select.ItemText>
-                </Select.Item>
-              ))}
-            </Select.List>
-          </Select.Popup>
-        </Select.Positioner>
-      </Select.Portal>
-    </Select.Root>
+    </InlineFilter>
   )
 }
 
+export function RangeFilter({ config, histogram, min, max, onValueCommit }: RangeFilterProps) {
+  const [open, setOpen] = useState(false)
+
+  return (
+    <InlineFilter
+      label={config.label}
+      name={config.name}
+      value={formatRange(min, max, config)}
+      open={open}
+      onOpenChange={setOpen}
+      onClear={() => onValueCommit(undefined, undefined)}
+    >
+      <RangeControls config={config} histogram={histogram} min={min} max={max} onValueCommit={onValueCommit} />
+    </InlineFilter>
+  )
+}
+
+const sliderResolution = 1000
+const labelInterval = 2
 const stepKeys: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, PageUp: 1, ArrowLeft: -1, ArrowDown: -1, PageDown: -1 }
 
-function roundTo(value: number, precision: number) {
-  const decimals = Math.max(0, -Math.floor(Math.log10(precision)))
-  return Number((Math.round(value / precision) * precision).toFixed(decimals))
+function toPosition(value: number, stops: readonly number[]) {
+  const segment = Math.min(stops.length - 2, Math.max(0, stops.findLastIndex((stop) => stop <= value)))
+  const within = (value - stops[segment]) / (stops[segment + 1] - stops[segment])
+  return Math.min(1, Math.max(0, (segment + within) / (stops.length - 1)))
 }
 
-function clamp(value: number, config: RangeFilterConfig) {
-  return Math.min(config.max, Math.max(config.min, value))
+function fromPosition(position: number, stops: readonly number[]) {
+  const scaled = position * (stops.length - 1)
+  const segment = Math.min(stops.length - 2, Math.floor(scaled))
+  return stops[segment] + (scaled - segment) * (stops[segment + 1] - stops[segment])
 }
 
-function isFullRange([min, max]: Range, config: RangeFilterConfig) {
-  return min <= config.min && max >= config.max
+function countBetween([low, high]: Range, { min, width, counts }: Histogram) {
+  return counts.reduce((total, count, index) => {
+    const binLow = min + index * width
+    const overlap = Math.min(high, binLow + width) - Math.max(low, binLow)
+    return total + count * Math.max(0, overlap) / width
+  }, 0)
 }
 
-function formatRange(value: Range, config: RangeFilterConfig) {
-  const [min, max] = value
-  if (min === max) {
-    return config.formatValue(min)
-  }
-  if (min <= config.min) {
-    return `≤${config.formatValue(max)}`
-  }
-  if (max >= config.max) {
-    return `≥${config.formatValue(min)}`
-  }
-  return `${config.formatValue(min)}–${config.formatValue(max)}`
-}
+export function RangeControls({ config, histogram, min, max, onValueCommit }: RangeFilterProps) {
+  const { stops } = config
+  const floor = stops[0]
+  const ceiling = stops[stops.length - 1]
+  const bars = stops.slice(1).map((stop, index) => [stops[index], stop] as const)
+  const [previewed, setPreviewed] = useState<Range | null>(null)
+  const { dragged, handlers } = useChunkDrag(bars, selectBars)
+  const value = dragged ?? previewed ?? [min ?? floor, max ?? ceiling]
 
-function toSlider(value: number, config: RangeFilterConfig) {
-  return sliderResolution * (clamp(value, config) - config.min) / (config.max - config.min)
-}
-
-function fromSlider(position: number, config: RangeFilterConfig) {
-  return config.min + position / sliderResolution * (config.max - config.min)
-}
-
-function sliderPercent(value: number, config: RangeFilterConfig) {
-  return `${toSlider(value, config) / sliderResolution * 100}%`
-}
-
-function binEdges(config: RangeFilterConfig) {
-  return Array.from({ length: Math.round((config.max - config.min) / config.binWidth) + 1 }, (_, index) => config.min + index * config.binWidth)
-}
-
-function binCounts(edges: number[], histogram: CatalogHistogram) {
-  const counts = new Array<number>(edges.length - 1).fill(0)
-  let bin = 0
-  histogram.counts.forEach((count, bucket) => {
-    const value = bucket * histogram.resolution + 1e-9
-    while (bin < counts.length - 1 && value >= edges[bin + 1]) bin++
-    counts[bin] += count
-  })
-  return counts
-}
-
-export function RangeFilter({ mode, config, min, max, onValueCommit }: RangeFilterProps) {
-  const [open, setOpen] = useState(false)
-  const externalKey = `${min}:${max}`
-  const [local, setLocal] = useState<{ value: Range; key: string } | null>(null)
-  const value: Range = local?.key === externalKey ? local.value : [min ?? config.min, max ?? config.max]
-  const active = !isFullRange(value, config)
-  const stats = useQuery({ queryKey: ['catalog-stats', mode], queryFn: () => fetchCatalogStats(mode), staleTime: Infinity, enabled: open })
-
-  function preview(next: Range) {
-    setLocal({ value: next, key: externalKey })
+  function clamp(bound: number) {
+    return Math.min(ceiling, Math.max(floor, bound))
   }
 
-  function commit(next: Range) {
-    const nextMin = next[0] <= config.min ? undefined : next[0]
-    const nextMax = next[1] >= config.max ? undefined : next[1]
-    setLocal({ value: next, key: `${nextMin}:${nextMax}` })
-    onValueCommit(nextMin, nextMax)
+  const positions = value.map((bound) => toPosition(bound, stops) * sliderResolution)
+
+  function snap(moved: readonly number[]): Range {
+    const [low, high] = moved.map((position, index) => position === positions[index]
+      ? value[index]
+      : clamp(roundTo(fromPosition(position / sliderResolution, stops), config.step)))
+    return [low, high]
   }
 
-  function snap(position: number) {
-    return clamp(roundTo(fromSlider(position, config), config.step), config)
+  function commit([low, high]: Range) {
+    setPreviewed(null)
+    onValueCommit(low <= floor ? undefined : low, high === ceiling ? undefined : high)
+  }
+
+  function selectBars([low, high]: Range) {
+    commit(low === (min ?? floor) && high === (max ?? ceiling) ? [floor, ceiling] : [low, high])
+  }
+
+  function commitBound(index: 0 | 1, next: number) {
+    const rounded = roundTo(next, config.precision)
+    const bounded = config.overflowMax ? Math.max(floor, rounded) : clamp(rounded)
+    if (index === 0) {
+      commit([bounded, max === undefined ? ceiling : Math.max(bounded, max)])
+    } else {
+      commit([Math.min(bounded, value[0]), bounded])
+    }
   }
 
   function stepThumb(event: KeyboardEvent<HTMLInputElement>, index: 0 | 1) {
@@ -145,80 +154,77 @@ export function RangeFilter({ mode, config, min, max, onValueCommit }: RangeFilt
     }
     event.preventDefault()
     const size = event.shiftKey || event.key.startsWith('Page') ? config.largeStep : config.step
-    const moved = clamp(roundTo(value[index] + direction * size, config.precision), config)
-    commit(index === 0 ? [Math.min(moved, value[1]), value[1]] : [value[0], Math.max(moved, value[0])])
-  }
-
-  function commitBound(index: 0 | 1, next: number) {
-    const bounded = clamp(roundTo(next, config.precision), config)
-    commit(index === 0 ? [bounded, Math.max(bounded, value[1])] : [Math.min(bounded, value[0]), bounded])
-  }
-
-  function thumbAria(index: 0 | 1) {
-    return (_: string, position: number) => {
-      const actual = snap(position)
-      const overflow = index === 0 ? config.overflowMin && actual <= config.min && 'lower' : config.overflowMax && actual >= config.max && 'higher'
-      return config.formatAriaValue(actual, overflow || null)
-    }
+    const moved = value[index] + direction * size
+    commitBound(index, index === 0 ? Math.min(moved, value[1]) : Math.max(moved, value[0]))
   }
 
   return (
-    <FilterPopover
-      filterKey={config.key}
-      label={config.label}
-      mark={config.icon ?? config.triggerLabel}
-      display={active ? formatRange(value, config) : config.defaultLabel}
-      active={active}
-      open={open}
-      onOpenChange={setOpen}
-      onClear={() => commit([config.min, config.max])}
-      popupClassName={styles['range-popover-slider']}
-    >
-      <div className={styles['range-inputs']}>
-        <RangeInput config={config} index={0} value={value[0]} onCommit={(next) => commitBound(0, next)} />
-        <span className={styles['range-inputs-dash']} aria-hidden="true">–</span>
-        <RangeInput config={config} index={1} value={value[1]} onCommit={(next) => commitBound(1, next)} />
-      </div>
-
-      <div className={styles['range-scale']}>
-        <Histogram config={config} histogram={stats.data?.[config.key]} value={value} active={active} onSelect={commit} />
-
+    <span className={styles['range-controls']}>
+      <RangeInput config={config} index={0} value={value[0]} onCommit={(next) => commitBound(0, next)} />
+      <span className={styles['range-scale']}>
+        <RangeBars bars={bars} histogram={histogram} value={value} handlers={handlers} />
         <Slider.Root
           className={styles['range-slider']}
-          data-active={active || undefined}
-          value={value.map((bound) => toSlider(bound, config))}
+          value={positions}
           min={0}
           max={sliderResolution}
           step={1}
           thumbCollisionBehavior="none"
           thumbAlignment="center"
-          onValueChange={(positions) => preview([snap(positions[0]), snap(positions[1])])}
-          onValueCommitted={(positions) => commit([snap(positions[0]), snap(positions[1])])}
+          onValueChange={(moved) => setPreviewed(snap(moved))}
+          onValueCommitted={(moved) => commit(snap(moved))}
         >
           <Slider.Control className={styles['range-slider-control']}>
             <Slider.Track className={styles['range-slider-track']}>
-              <Slider.Indicator className={styles['range-slider-indicator']} />
               {([0, 1] as const).map((index) => (
                 <Slider.Thumb
                   key={index}
                   className={styles['range-slider-thumb']}
                   index={index}
                   getAriaLabel={() => `${config.label} ${index === 0 ? 'minimum' : 'maximum'}`}
-                  getAriaValueText={thumbAria(index)}
+                  getAriaValueText={() => config.formatValue(value[index])}
                   onKeyDown={(event) => stepThumb(event, index)}
                 />
               ))}
             </Slider.Track>
           </Slider.Control>
         </Slider.Root>
+        <span className={styles['range-labels']} aria-hidden="true">
+          {stops.map((stop, index) => index % labelInterval === 0 ? (
+            <span
+              key={stop}
+              data-in-range={(stop >= value[0] && stop <= value[1]) || undefined}
+              style={{ left: `${index / bars.length * 100}%` }}
+            >
+              {config.formatLabel(stop)}
+            </span>
+          ) : null)}
+        </span>
+      </span>
+      <RangeInput config={config} index={1} value={value[1]} onCommit={(next) => commitBound(1, next)} />
+    </span>
+  )
+}
 
-        <div className={styles['range-ticks']} aria-hidden="true">
-          {config.ticks.map((tick) => (
-            <span key={tick} style={{ left: sliderPercent(tick, config) }}>{config.formatTick(tick)}</span>
-          ))}
-        </div>
-      </div>
-    </FilterPopover>
+type RangeBarsProps = {
+  bars: readonly Range[]
+  histogram: Histogram | undefined
+  value: Range
+  handlers: ReturnType<typeof useChunkDrag>['handlers']
+}
+
+function RangeBars({ bars, histogram, value, handlers }: RangeBarsProps) {
+  const counts = bars.map((bar) => histogram ? countBetween(bar, histogram) : 0)
+  const peak = Math.max(1, ...counts)
+
+  return (
+    <span className={styles['range-bars']} {...handlers}>
+      {bars.map(([low, high], index) => (
+        <span key={low} className={styles['range-bar']} data-in-range={(low < value[1] && high > value[0]) || undefined}>
+          <span style={{ height: `${Math.sqrt(counts[index] / peak) * 100}%` }} />
+        </span>
+      ))}
+    </span>
   )
 }
 
@@ -231,9 +237,18 @@ type RangeInputProps = {
 
 function RangeInput({ config, index, value, onCommit }: RangeInputProps) {
   const [draft, setDraft] = useState<string | null>(null)
-  const bound = index === 0 ? config.min : config.max
-  const atBound = index === 0 ? value <= bound : value >= bound
-  const placeholder = `${config.formatValue(bound)}${index === 1 && config.overflowMax ? '+' : ''}`
+  const ceiling = config.stops[config.stops.length - 1]
+  const bound = index === 0 ? config.stops[0] : ceiling
+  const ceilingText = config.formatValue(ceiling)
+  const ceilingPlaceholder = config.overflowMax ? `${config.formatLabel(ceiling)}+` : ceilingText
+  const width = Math.max(ceilingText.length, ceilingPlaceholder.length)
+
+  function editDraft(text: string) {
+    const next = text.replace(',', '.')
+    if (config.inputPattern.test(next)) {
+      setDraft(next)
+    }
+  }
 
   function commitDraft() {
     if (draft === null) {
@@ -249,16 +264,20 @@ function RangeInput({ config, index, value, onCommit }: RangeInputProps) {
   return (
     <input
       className={styles['range-input']}
+      style={{ width: `${width}ch` }}
       type="text"
-      inputMode={config.key === 'length' ? 'text' : 'decimal'}
+      inputMode={config.inputMode ?? 'decimal'}
       autoComplete="off"
       spellCheck={false}
       aria-label={`${config.label} ${index === 0 ? 'minimum' : 'maximum'}`}
-      placeholder={placeholder}
-      value={draft ?? (atBound ? '' : config.formatValue(value))}
+      placeholder={index === 0 ? config.formatValue(bound) : ceilingPlaceholder}
+      value={draft ?? (value === bound ? '' : config.formatValue(value))}
       onFocus={(event) => event.currentTarget.select()}
-      onChange={(event) => setDraft(event.currentTarget.value)}
-      onBlur={commitDraft}
+      onChange={(event) => editDraft(event.currentTarget.value)}
+      onBlur={() => {
+        commitDraft()
+        window.getSelection()?.removeAllRanges()
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Enter') {
           event.preventDefault()
@@ -270,60 +289,5 @@ function RangeInput({ config, index, value, onCommit }: RangeInputProps) {
         }
       }}
     />
-  )
-}
-
-type HistogramProps = {
-  config: RangeFilterConfig
-  histogram: CatalogHistogram | undefined
-  value: Range
-  active: boolean
-  onSelect: (value: Range) => void
-}
-
-function Histogram({ config, histogram, value, active, onSelect }: HistogramProps) {
-  const edges = binEdges(config)
-  const counts = histogram ? binCounts(edges, histogram) : null
-  const total = counts ? counts.reduce((sum, count) => sum + count, 0) : 0
-  const peak = counts ? Math.max(1, ...counts) : 1
-  const last = edges.length - 2
-  const [min, max] = value
-
-  function select(event: MouseEvent<HTMLButtonElement>, low: number, high: number) {
-    if (event.shiftKey && active) {
-      onSelect([Math.min(min, low), Math.max(max, high)])
-    } else if (min === low && max === high) {
-      onSelect([config.min, config.max])
-    } else {
-      onSelect([low, high])
-    }
-  }
-
-  return (
-    <div className={styles['range-histogram']} data-ready={counts !== null || undefined}>
-      {edges.slice(0, -1).map((low, index) => {
-        const high = edges[index + 1]
-        const inRange = active && (min === max ? low <= min && (min < high || index === last) : low < max && high > min)
-        const count = counts?.[index] ?? 0
-        const range = `${config.formatTick(low)}–${config.formatTick(high)}${index === last && config.overflowMax ? '+' : ''}`
-        const name = `${range}${config.unit ? ` ${config.unit}` : ''}`
-        const share = total ? `${(count / total * 100).toFixed(count / total < 0.01 ? 1 : 0)}%` : ''
-        return (
-          <button
-            key={low}
-            className={styles['range-bin']}
-            type="button"
-            tabIndex={-1}
-            data-in-range={inRange || undefined}
-            style={{ left: sliderPercent(low, config), right: `calc(100% - ${sliderPercent(high, config)})` }}
-            title={share ? `${name} · ${share} of maps` : name}
-            aria-label={`Select ${name}`}
-            onClick={(event) => select(event, low, high)}
-          >
-            <span style={{ height: `${Math.sqrt(count / peak) * 100}%` }} />
-          </button>
-        )
-      })}
-    </div>
   )
 }

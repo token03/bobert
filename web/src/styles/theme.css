@@ -2,8 +2,6 @@
   --accent: #ff66aa;
   --accent-strong: #f04f98;
   --accent-light: #ff8fc3;
-  --accent-muted: rgba(255, 102, 170, 0.48);
-  --accent-soft: rgba(255, 102, 170, 0.16);
   --bg: #151515;
   --border: rgba(255, 255, 255, 0.09);
   --border-strong: rgba(255, 102, 170, 0.22);
@@ -26,7 +24,7 @@
   --text-status-ranked: #9f967c;
   --text-status-loved: #9886b9;
   --text-on-accent: #f5eef3;
-  --match: rgba(220, 148, 173, 0.88);
+  --match: #e88bb4;
   --preview-icon: rgba(255, 255, 255, 0.86);
   --overlay-preview: rgba(0, 0, 0, 0.46);
   --overlay-loading: rgba(21, 21, 21, 0.6);
@@ -70,7 +68,8 @@
   --action-size: 28px;
   --card-overlap: var(--space-lg);
   --cover-size: 104px;
-  --source-cover-height: 132px;
+  --header-height: 72px;
+  --header-gap: 16px;
   --cover-size-tablet: 86px;
   --cover-size-mobile: 92px;
   --icon-sm: 16px;
