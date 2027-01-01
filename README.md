@@ -2,46 +2,65 @@
 
 **Bidirectional osu! Beatmap Encoder Representations from Transformers**
 
-[Try the search tool](https://bobert.hiyu.dev/) · [Model weights](https://huggingface.co/token03/bobert)
+BoBERT is a transformer encoder for osu! beatmaps. It reads a map's hit objects and produces a single embedding of its patterns, rhythm and geometry. Each ruleset (osu!, taiko, catch, mania) has its own model.
 
-BoBERT turns osu! beatmap hit objects into fixed-size embeddings across all four rulesets (`std`, `taiko`, `catch`, `mania`), capturing patterns, rhythm and map geometry. The model was primarily developed for similarity search and recommendation, but can be applied to other tasks such as classification, clustering and tagging.
+It was built for similarity search and recommendation, and the embeddings also work for tagging, clustering and classification.
+
+[Weights](https://huggingface.co/token03/bobert) · [Demo](https://bobert.hiyu.dev/)
 
 ## Architecture
 
-Each hit object is tokenized using an [FT-Transformer](https://arxiv.org/abs/2106.11959)-style feature tokenizer and passed through a bidirectional Transformer ([ModernBERT](https://arxiv.org/abs/2412.13663)-style) with alternating local and global attention. Outputs from the global layers are mean-pooled and passed through a linear adapter to produce a single beatmap embedding.
+![Hit objects become tokens, pass through local and global attention layers, and are mean-pooled into one embedding](docs/assets/architecture.svg)
 
-<picture>
-  <source srcset="docs/assets/architecture.png">
-  <img alt="BoBERT architecture" src="docs/assets/architecture.png">
-<picture>
+**Input.** Each hit object is one token, up to 4,096 per map. For osu! that means its position, the distance and direction from the previous object, the time since it, and the shape of the slider path. In mania, a token is a moment where keys are pressed or released. Like in [FT-Transformer](https://arxiv.org/abs/2106.11959), each feature gets its own embedding: a learned periodic one for numbers, a lookup table for categories. These are concatenated and projected into the token.
 
-| Ruleset | Parameters | Layers / width | Indexed maps |
-| --- | ---: | --- | ---: |
-| osu!standard | 39.1M | 12 / 512 | 746k |
-| osu!taiko | 19.6M | 6 / 512 | 96k |
-| osu!catch | 4.7M | 6 / 256 | 25k |
-| osu!mania | 29.4M | 9 / 512 | 315k |
+**Encoder.** The encoder is [ModernBERT](https://arxiv.org/abs/2412.13663)-style. Most layers attend to the 128 objects on either side, and every third layer attends to the whole map.
 
-- **Pretraining**: Masked span reconstruction, contrastive learning across segments of the same map, and per-object split difficulty prediction using [parsecore](https://github.com/Apart-Studio/parsecore).
-- **Adaptation**: A linear adapter trained on beatmaps that appear together in osu!collector and osu!stats collections.
-- **Distillation**: `v18-mini` (the served model) is pruned and distilled from `v18` down to 4.7M parameters (6 layers, 256-dim; `catch` is trained natively at that size) so it can run fast on CPU.
+**Output.** The global layers are mean-pooled and passed through a linear adapter to give a unit-length embedding.
 
-## Limitations
+| Ruleset | Parameters | Layers | Width |
+| --- | ---: | ---: | ---: |
+| osu! | 39.1M | 12 | 512 |
+| taiko | 19.6M | 6 | 512 |
+| catch | 4.7M | 6 | 256 |
+| mania | 29.4M | 9 | 512 |
 
-- Difficulty settings (AR, CS, OD, HP) are not inputs.
-- Maps longer than 4,096 hit objects are truncated, and very short maps tend to have noisier neighbors.
-- Maps in 1/3 and 1/4 rhythm separate in latent space regardless of true similarity.
+The released weights are distilled versions with 6 layers and a width of 256, about 4.7M parameters each.
+
+## Training
+
+**Pretraining** combines three objectives:
+
+- **Masked reconstruction.** 30% of the objects are hidden in short spans. The encoder only sees the rest, and a small decoder predicts the missing features.
+- **Crop contrast.** A short crop of a map should land closer to its own map than to the others in the batch.
+- **Per-object difficulty.** Every token predicts its object's strain values from the star rating algorithm, such as aim, flow and tapping for osu!. These come from [parsecore](https://github.com/Apart-Studio/parsecore).
+
+**Adaptation** freezes the encoder and trains the linear adapter with a contrastive loss. Positive pairs are maps that appear together in osu!collector and osu!stats collections.
+
+**Distillation** prunes the full model's layers, heads and width, then trains the smaller one to match its hidden states and final embeddings.
+
+To train your own, you'll need Linux and an NVIDIA GPU:
+
+```sh
+uv sync
+uv run pretrain my-run-base --mode std
+uv run embed my-run-base --mode std
+uv run adapt my-run-base my-run --mode std
+uv run distill my-run my-run-mini --mode std
+```
+
+[`scripts/`](scripts/README.md) covers the dataset, evaluation and releases.
 
 ## Usage
 
-Download a release from [Hugging Face](https://huggingface.co/token03/bobert):
+Download the latest release:
 
 ```sh
-uvx --from huggingface_hub hf download token03/bobert --revision v18-mini --local-dir runs/v18-mini
-mv runs/v18-mini/data/* data/ && ln -sfn v18-mini runs/current
+uvx --from huggingface_hub hf download token03/bobert --local-dir runs/latest
+mv runs/latest/data/* data/ && ln -sfn latest runs/current
 ```
 
-Encode a beatmap in Python:
+Embed a map:
 
 ```python
 from pathlib import Path
@@ -52,45 +71,13 @@ model = BobertEncoder.from_pretrained(Path("runs/current/std"), torch.device("cp
 embedding = model.embed_osu_bytes(Path("map.osu").read_bytes())
 ```
 
-To run the search API and web UI locally (`uv`, `bun`, `mise`), copy [`.env.example`](.env.example) to `.env`, run `bun install` in `web/`, and start the stack:
+To run the demo site locally, you'll also need Docker, `bun` and `mise`. Copy [`.env.example`](.env.example) to `.env`, run `bun install` in `web/`, then `mise run dev`. See [`server/`](server/README.md) and [`web/`](web/README.md) for more.
 
-```sh
-mise run dev
-```
+## Thanks
 
-## Training
-
-Targets Linux x86-64, Python 3.12, PyTorch 2.11, CUDA 12.8:
-
-```sh
-uv sync --frozen
-uv run pretrain my-run-base --mode std
-uv run embed my-run-base --mode std
-uv run adapt my-run-base my-run --mode std
-uv run distill my-run my-run-mini --mode std
-```
-
-See [`scripts/README.md`](scripts/README.md) for data sync, evaluation, and release commands.
-
-## Repository layout
-
-| Directory | Contents |
-| --- | --- |
-| [`core/`](core/) | Parsing, features, encoder, dataset |
-| [`training/`](training/) | Pretraining, adaptation, distillation |
-| [`scripts/`](scripts/README.md) | Data pipeline, training CLIs, evaluation, releases |
-| [`server/`](server/README.md) | FastAPI service, retrieval runtime, IRC bot |
-| [`web/`](web/README.md) | React frontend and Cloudflare gateway |
-| `data/`, `runs/`, `cache/` | Datasets, model artifacts, runtime cache |
-
-## Acknowledgements
-
-- [MusicBERT](https://arxiv.org/abs/2106.05630), [CM3P](https://github.com/OliBomby/CM3P), [ModernBERT](https://github.com/AnswerDotAI/ModernBERT), [FT-Transformer](https://github.com/yandex-research/rtdl-revisiting-models)
-- [parsecore](https://github.com/Apart-Studio/parsecore): star ratings and strain targets
-- [osu!collector](https://osucollector.com/) and [osu!stats](https://osustats.ppy.sh/): collection data
-- [Beatconnect](https://beatconnect.io/): `.osu` mirror
-- [osu!](https://osu.ppy.sh/) and its mapping community
-
-## License
+- [parsecore](https://github.com/Apart-Studio/parsecore) for star ratings, strains and pp
+- [osu!collector](https://osucollector.com/) and [osu!stats](https://osustats.ppy.sh/) for collections, and [Beatconnect](https://beatconnect.io/) for the `.osu` mirror
+- [MusicBERT](https://arxiv.org/abs/2106.05630), [CM3P](https://github.com/OliBomby/CM3P), [ModernBERT](https://github.com/AnswerDotAI/ModernBERT) and [FT-Transformer](https://github.com/yandex-research/rtdl-revisiting-models) for the ideas
+- everyone who maps for [osu!](https://osu.ppy.sh/)
 
 [MIT](LICENSE)

@@ -8,24 +8,22 @@ tags:
 
 # BoBERT · $revision
 
-Hit-object sequence encoders and retrieval indices for osu! modes. Each mode has its own tokenizer, encoder, layer-centering statistics and collection-trained linear adapter, all in `model.safetensors`.
+Transformer encoders for osu! beatmaps. Each reads a map's hit objects and produces a single embedding. There is one model per ruleset. Architecture, training and evaluation are described in [the repository](https://github.com/token03/bobert).
 
 | Mode | Maps | Dimensions | Layers |
 |---|---:|---:|---:|
 $rows
 
-`<mode>/embeddings.parquet` holds the beatmap embeddings and CSLS densities, `difficulties.safetensors` holds stars and SS pp for every mod combination in the same row order, and `search.bin` holds the client search catalog. The metadata catalog is in `data/`.
+Each mode's folder has the model, the embedding of every map, stars and pp for every mod combination, and the site's search list. `data/` has the map info.
 
-Export workspace: `$commit`.
-
-From a source checkout:
+To load a model from a checkout of the code:
 
 ```python
 from pathlib import Path
 import torch
 from core.model import BobertEncoder
 
-model = BobertEncoder.from_pretrained(Path("runs/current/mania"), torch.device("cpu"))
+model = BobertEncoder.from_pretrained(Path("runs/current/std"), torch.device("cpu"))
 ```
 
-[Source, training and evaluation](https://github.com/token03/bobert)
+Built from commit `$commit`.

@@ -1,44 +1,49 @@
-## Commands
+# BoBERT scripts
 
-| Stage | Command | Purpose |
-| --- | --- | --- |
-| Data | `update` | Import new maps from the newest data.ppy.sh archive and fetch osu! metadata for maps not yet ranked or loved in the catalog, drop deleted difficulties, then features/strains, embed, difficulties, and `search.bin` rebuild |
-| Data | `sync-maps` | Incremental Beatconnect metadata sync and mirror `.osu` download, then the same rebuild |
-| Data | `fetch-collections` | Refresh osu!collector and osu!stats collections in `data/collections/` |
-| Data | `build-features` | Rebuild `data/features/{mode}_features.bin` from stored maps |
-| Data | `build-strains` | Compute `data/strains.parquet` |
-| Data | `build-difficulties` | Compute stars and SS pp for every mod combination and build `difficulties.safetensors` per mode |
-| Model | `pretrain` | Pretrain a base run |
-| Model | `embed` | Embed unindexed maps into a run's `embeddings.parquet` |
-| Model | `adapt` | Train collection adapter into a new run |
-| Model | `distill` | Prune and distill a run into a smaller student run |
-| Model | `build-labels` | Train the play-group label head (`std`) |
-| Release | `build-search` | Build `search.bin` per mode |
-| Release | `publish` | Upload run and beatmap catalog to Hugging Face under a tag |
-| Release | `deploy` | Deploy a published tag to the server |
-| Eval | `evaluate` | Retrieval and probe benchmarks |
-| Eval | `mine` | Export disagreement neighbors between two runs to `mined.csv` |
+Run any of these with `uv run <command>`. Add `--help` to see the options.
 
-## Data & run layout
+| Command | What it does |
+| --- | --- |
+| **Data** | |
+| `update` | Add new maps from data.ppy.sh, drop deleted ones, and rebuild everything the site needs |
+| `sync-maps` | Same, but from Beatconnect |
+| `fetch-collections` | Refresh the osu!collector and osu!stats collections |
+| `build-features` | Turn stored maps into model inputs |
+| `build-strains` | Calculate the difficulty values used in training |
+| `build-difficulties` | Calculate stars and pp for every mod combination |
+| **Model** | |
+| `pretrain` | Train a base model |
+| `embed` | Embed maps that don't have an embedding yet |
+| `adapt` | Train on collections |
+| `distill` | Make a smaller model from a big one |
+| `build-labels` | Train the names shown on top play groups |
+| **Evaluation** | |
+| `evaluate` | Benchmark a run |
+| `mine` | List the maps where two runs disagree |
+| **Release** | |
+| `build-search` | Build the search box's map list |
+| `publish` | Upload a run to Hugging Face |
+| `deploy` | Put a published release on the server |
 
-- `data/beatmaps/{00-99}/{id}.osu.zst`: raw beatmaps
-- `data/features/{mode}_features.bin`: extracted features (schema in [`core/modes.py`](../core/modes.py), only rebuild with `build-features` when feature definitions change)
-- `runs/<name>/{std,taiko,catch,mania}/`: `config.json`, `model.safetensors`, `embeddings.parquet`, `difficulties.safetensors`, `search.bin`
-- `configs/`: base training configs (`configs/local*.yaml` is gitignored)
+Maps and features live in `data/`, models in `runs/<name>/<mode>/`. `runs/current` points to the one being served.
 
-## Releases
+## Releasing
+
+Push the server code first, because `deploy` pulls it from GitHub. Each release needs a new tag, even if the model didn't change.
 
 ```sh
 uv run update v18-mini
-uv run publish v18-mini --tag v18-mini
-uv run deploy -v v18-mini
+uv run publish v18-mini --tag v18-mini-2026-12-31
+uv run deploy -v v18-mini-2026-12-31
 ```
 
-`deploy` adds the outgoing containers' logs to `backups/server.log.gz` on the server, which keeps the newest 100 MB of text.
+`deploy` puts the old version back if the new one doesn't start. Server logs are kept in `backups/server.log.gz` on the server.
 
-## Credentials
+## Keys
 
-| Consumer | `.env` keys |
+These go in `.env`, and you only need the ones for the commands you use.
+
+| For | Keys |
 | --- | --- |
 | osu! API | `OSU_CLIENT_ID`, `OSU_CLIENT_SECRET` |
 | Beatconnect | `BEATCONNECT_API_TOKEN` |
