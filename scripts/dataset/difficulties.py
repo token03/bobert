@@ -8,12 +8,12 @@ from parsecore_native import Beatmap
 from core.artifacts import RunArtifacts, run_modes
 from core.difficulties import (
     COLUMNS,
-    MOD_COMBOS,
     UNKNOWN,
     quantize,
     write_difficulties,
 )
 from core.modes import MODES
+from core.mods import MOD_COMBOS
 from scripts.common.paths import DIFFICULTIES_PATH, RUNS_DIR
 from scripts.dataset.map_table import WORKERS, update_map_table
 

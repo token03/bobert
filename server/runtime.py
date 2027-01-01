@@ -36,7 +36,8 @@ from core.index import (
 )
 from core.model import BobertEncoder
 from core.modes import MODES
-from server.mods import COMMON_COMBOS, modded_stat
+from server.mod_stats import modded_stat
+from server.mods import COMMON_COMBOS
 
 RUN_DIR = Path(os.getenv("BOBERT_RUN_DIR", "/app/runs/current"))
 DATA_DIR = Path(os.getenv("BOBERT_DATA_DIR", "/app/data"))
