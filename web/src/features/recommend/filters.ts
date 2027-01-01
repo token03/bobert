@@ -55,7 +55,7 @@ function hasModdedFilter(search: RecommendSearch) {
 export function requestedMods(search: RecommendSearch, groupMods?: ModCombo) {
   const selected = selectedMods(search, groupMods)
   const isRare = rareMods.some((mod) => selected?.includes(mod))
-  return isRare || hasModdedFilter(search) ? selected : undefined
+  return isRare || hasModdedFilter(search) ? selected ?? 'nm' : undefined
 }
 
 export function differOnlyInMods(first: RecommendRequest, second: RecommendRequest) {

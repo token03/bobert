@@ -187,9 +187,7 @@ export function RecommendPage() {
 
   function selectMods(selected: ModCombo | undefined) {
     void navigate({
-      search: selected
-        ? { ...search, mods: selected }
-        : { ...search, mods: 'off', minPp: undefined, maxPp: undefined },
+      search: { ...search, mods: selected ?? 'off' },
       replace: true,
       resetScroll: false,
     })
