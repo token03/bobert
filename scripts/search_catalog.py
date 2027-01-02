@@ -21,6 +21,7 @@ SEARCH_TERM = re.compile(
 REPEATED_LETTER = re.compile(r"([0-9a-z])\1+")
 MIN_FAVOURITES = 10
 SECTION_NAMES = ("sets", "diffs", "strings", "terms", "postings", "lookup")
+EMPTY_LOOKUP_COUNTS = (0, 0)
 
 
 def tokenize(text: str) -> list[str]:
@@ -146,7 +147,6 @@ def build_sections(
     rows: list[dict],
     strings: list[str],
     string_index: dict[str, int],
-    lookup: list[dict],
 ) -> tuple[dict[str, bytes], int]:
     term_postings = collect_postings(rows)
     terms = sorted(term_postings)
@@ -190,17 +190,6 @@ def build_sections(
             column.append(value)
         previous_set_id = entry["beatmapset_id"]
 
-    lookup_columns: list[list[int]] = [[], [], []]
-    previous_set_id = previous_id = 0
-    for entry in lookup:
-        lookup_columns[0].append(entry["beatmapset_id"] - previous_set_id)
-        lookup_columns[1].append(len(entry["ids"]))
-        previous_set_id = entry["beatmapset_id"]
-        for beatmap_id in entry["ids"]:
-            delta = beatmap_id - previous_id
-            lookup_columns[2].append((delta << 1) ^ (delta >> 31))
-            previous_id = beatmap_id
-
     posting_records = bytearray()
     for term in terms:
         documents = term_postings[term]
@@ -216,7 +205,7 @@ def build_sections(
         "strings": encode_strings(strings),
         "terms": encode_strings(terms),
         "postings": bytes(posting_records),
-        "lookup": encode_columns(lookup_columns),
+        "lookup": b"",
     }, len(terms)
 
 
@@ -235,7 +224,6 @@ def write_artifact(
 
 
 def build_mode(artifacts: RunArtifacts) -> None:
-    mode = artifacts.mode
     output = artifacts.search
     sets = (
         load_sets(artifacts)
@@ -246,39 +234,15 @@ def build_mode(artifacts: RunArtifacts) -> None:
         .sort("beatmapset_id")
     )
     rows = sets.to_dicts()
-    indexed = pl.DataFrame(
-        {"id": [diff["id"] for row in rows for diff in row["diffs"]]}
-    ).lazy()
-    lookup = (
-        pl.scan_parquet(BEATMAPS_PATH)
-        .filter(pl.col("mode") == MODES[mode].label, pl.col("deleted_at").is_null())
-        .select("id", "beatmapset_id")
-        .unique("id")
-        .join(indexed, on="id", how="anti")
-        .group_by("beatmapset_id")
-        .agg(pl.col("id").sort().alias("ids"))
-        .sort("beatmapset_id")
-        .collect()
-        .to_dicts()
-    )
     strings, string_index = collect_strings(rows)
-    sections, term_count = build_sections(rows, strings, string_index, lookup)
+    sections, term_count = build_sections(rows, strings, string_index)
     diff_count = sum(len(entry["diffs"]) for entry in rows)
-    lookup_count = sum(len(entry["ids"]) for entry in lookup)
-    counts = (
-        len(strings),
-        term_count,
-        len(rows),
-        diff_count,
-        len(lookup),
-        lookup_count,
-    )
+    counts = (len(strings), term_count, len(rows), diff_count, *EMPTY_LOOKUP_COUNTS)
     raw_size = write_artifact(sections, counts, output)
     compressed = output.stat().st_size
     print(
         f"{len(rows):,} sets, "
         f"{diff_count:,} searchable difficulties, "
-        f"{diff_count + lookup_count:,} ID lookups, "
         f"{len(strings):,} strings -> {output} "
         f"({raw_size / 1e6:.1f} MB raw, {compressed / 1e6:.1f} MB brotli)"
     )

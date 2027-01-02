@@ -41,8 +41,6 @@ export type SearchCorpus = {
   diffHp: Uint32Array
   diffBpm: Uint32Array
   diffLength: Uint32Array
-  mapIds: Int32Array
-  mapSetIds: Uint32Array
   strings: string[]
   terms: string[]
   postingStarts: Uint32Array
@@ -517,15 +515,10 @@ export function decodeCorpus(buffer: ArrayBuffer): SearchCorpus {
     throw new Error('Unsupported search artifact')
   }
   const cursor = { offset: 4 }
-  const stringCount = decodeVarint(bytes, cursor)
-  const termCount = decodeVarint(bytes, cursor)
-  const setCount = decodeVarint(bytes, cursor)
-  const diffCount = decodeVarint(bytes, cursor)
-  const lookupSetCount = decodeVarint(bytes, cursor)
-  const lookupDiffCount = decodeVarint(bytes, cursor)
+  const [stringCount, termCount, setCount, diffCount] = Array.from({ length: 6 }, () => decodeVarint(bytes, cursor))
   const lengths = Array.from({ length: 6 }, () => decodeVarint(bytes, cursor))
   let offset = cursor.offset
-  const [setSection, diffSection, stringSection, termSection, postingSection, lookupSection] = lengths.map((length) => {
+  const [setSection, diffSection, stringSection, termSection, postingSection] = lengths.map((length) => {
     const section = bytes.subarray(offset, offset + length)
     offset += length
     return section
@@ -541,8 +534,6 @@ export function decodeCorpus(buffer: ArrayBuffer): SearchCorpus {
   const setYear = new Uint16Array(setCount)
   const setDiffStart = new Uint32Array(setCount)
   const setDiffCount = decodeColumn(setSection, setCursor, setCount)
-  const mapIds = new Int32Array(diffCount + lookupDiffCount)
-  const mapSetIds = new Uint32Array(mapIds.length)
   let setDiffTotal = 0
   let setId = 0
   for (let index = 0; index < setCount; index++) {
@@ -551,18 +542,17 @@ export function decodeCorpus(buffer: ArrayBuffer): SearchCorpus {
     setStatus[index] = setMeta[index] & 3
     setDiffStart[index] = setDiffTotal
     setYear[index] = setMeta[index] >>> 2
-    mapSetIds.fill(setId, setDiffTotal, setDiffTotal + setDiffCount[index])
     setDiffTotal += setDiffCount[index]
   }
 
   const diffCursor = { offset: 0 }
+  const diffIds = new Int32Array(diffCount)
   let diffId = 0
   for (let index = 0; index < diffCount; index++) {
     const delta = decodeVarint(diffSection, diffCursor)
     diffId += (delta >>> 1) ^ -(delta & 1)
-    mapIds[index] = diffId
+    diffIds[index] = diffId
   }
-  const diffIds = mapIds.subarray(0, diffCount)
   const diffVersions = decodeColumn(diffSection, diffCursor, diffCount)
   const diffStars = decodeColumn(diffSection, diffCursor, diffCount)
   const diffAr = decodeColumn(diffSection, diffCursor, diffCount)
@@ -571,21 +561,6 @@ export function decodeCorpus(buffer: ArrayBuffer): SearchCorpus {
   const diffHp = decodeColumn(diffSection, diffCursor, diffCount)
   const diffBpm = decodeColumn(diffSection, diffCursor, diffCount)
   const diffLength = decodeColumn(diffSection, diffCursor, diffCount)
-
-  const lookupCursor = { offset: 0 }
-  const lookupSets = decodeColumn(lookupSection, lookupCursor, lookupSetCount)
-  const lookupCounts = decodeColumn(lookupSection, lookupCursor, lookupSetCount)
-  setId = diffId = 0
-  let map = diffCount
-  for (let set = 0; set < lookupSetCount; set++) {
-    setId += lookupSets[set]
-    for (let index = 0; index < lookupCounts[set]; index++, map++) {
-      const delta = decodeVarint(lookupSection, lookupCursor)
-      diffId += (delta >>> 1) ^ -(delta & 1)
-      mapIds[map] = diffId
-      mapSetIds[map] = setId
-    }
-  }
 
   const postingStarts = new Uint32Array(termCount)
   const postingCounts = new Uint32Array(termCount)
@@ -600,7 +575,7 @@ export function decodeCorpus(buffer: ArrayBuffer): SearchCorpus {
 
   return {
     setIds, setArtist, setTitle, setCreator, setStatus, setYear, setDiffStart, setDiffCount,
-    diffIds, diffVersions, diffStars, diffAr, diffCs, diffOd, diffHp, diffBpm, diffLength, mapIds, mapSetIds,
+    diffIds, diffVersions, diffStars, diffAr, diffCs, diffOd, diffHp, diffBpm, diffLength,
     strings: decodeStrings(stringSection, stringCount),
     terms: decodeStrings(termSection, termCount),
     postingStarts, postingCounts, postingBlob: postingSection,
