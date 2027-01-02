@@ -47,7 +47,7 @@ HELP = (
 )
 DIFFICULTY_MODS = frozenset(MOD_ORDER) - {"HD"}
 BEATMAP_LINK = re.compile(
-    r"osu\.ppy\.sh/(?:b|beatmaps)/(\d+)|osu\.ppy\.sh/beatmapsets/\d+#\w+/(\d+)"
+    r"osu\.ppy\.sh/(?:b|beatmaps)/(\d+)|osu\.ppy\.sh/beatmapsets/\d+#\w*/(\d+)"
 )
 STATUS_VALUES = {*STATUS_CODES, "all"}
 FIELD_ALIASES = {
