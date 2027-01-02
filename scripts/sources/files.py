@@ -1,26 +1,17 @@
 import hashlib
 import json
 import os
-import re
-import tarfile
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
-from pathlib import PurePosixPath
 
-import httpx
 import polars as pl
 
 from core.artifacts import replace_atomically
-from core.mirrors import MirrorPool, MirrorsUnavailableError
-from core.osu import is_osu_file
+from core.mirrors import BeatmapUnavailableError, MirrorPool, MirrorsBusyError
 from scripts.common.maps import find_maps, map_id, map_path, read_map, write_map
 from scripts.common.paths import BEATMAPS_DIR, BEATMAPS_PATH, DATA_DIR
 from scripts.common.progress import ProgressLog
 
 FAILED_DOWNLOADS_PATH = DATA_DIR / ".failed_downloads.json"
-ARCHIVE_INDEX = "https://data.ppy.sh/"
-ARCHIVE_PATTERN = re.compile(r"\d{4}_\d{2}_\d{2}_osu_files\.tar\.bz2")
 WORKERS = 8
 PATIENCE = 3600.0
 
@@ -73,7 +64,7 @@ def download(jobs: dict[int, tuple[int, str | None]]) -> set[int]:
     failures = read_failures()
     written = set()
     print(
-        f"Downloading {len(jobs):,} maps from {', '.join(m.name for m in pool.mirrors)}",
+        f"Downloading {len(jobs):,} maps from {', '.join(m.name for m in pool.file_mirrors)}",
         flush=True,
     )
 
@@ -81,7 +72,7 @@ def download(jobs: dict[int, tuple[int, str | None]]) -> set[int]:
         beatmap_id, (beatmapset_id, expected) = job
         try:
             content = pool.download(beatmap_id, beatmapset_id, expected, PATIENCE)
-        except MirrorsUnavailableError as error:
+        except (BeatmapUnavailableError, MirrorsBusyError) as error:
             return beatmap_id, str(error)
         write_map(map_path(beatmap_id, BEATMAPS_DIR), content)
         return beatmap_id, None
@@ -105,73 +96,3 @@ def download(jobs: dict[int, tuple[int, str | None]]) -> set[int]:
             flush=True,
         )
     return written
-
-
-def embedded_id(content: bytes) -> int | None:
-    for line in content.split(b"[HitObjects]", 1)[0].splitlines():
-        key, _, value = line.decode("utf-8", errors="ignore").partition(":")
-        if key.strip().lower() == "beatmapid" and value.strip().isdigit():
-            return int(value) or None
-    return None
-
-
-def latest_archive() -> str:
-    response = httpx.get(ARCHIVE_INDEX, timeout=30)
-    response.raise_for_status()
-    names = ARCHIVE_PATTERN.findall(response.text)
-    if not names:
-        raise RuntimeError(f"no osu_files archive listed at {ARCHIVE_INDEX}")
-    return ARCHIVE_INDEX + max(names)
-
-
-@contextmanager
-def open_archive(source: str):
-    if source.startswith(("http://", "https://")):
-        with (
-            urllib.request.urlopen(source) as response,
-            tarfile.open(fileobj=response, mode="r|*") as archive,
-        ):
-            yield archive
-    else:
-        with tarfile.open(source, "r|*") as archive:
-            yield archive
-
-
-def resolve_id(stem: str, content: bytes, by_checksum: dict[str, int]) -> int | None:
-    inside = embedded_id(content)
-    claimed: int | None
-    if stem.isdigit():
-        claimed = int(stem)
-    elif len(stem) == 32 and checksum(content) == stem.lower():
-        claimed = by_checksum.get(stem.lower())
-    else:
-        return None
-    if inside and claimed and inside != claimed:
-        return None
-    return inside or claimed
-
-
-def import_archive(source: str) -> set[int]:
-    catalog = pl.read_parquet(BEATMAPS_PATH, columns=["id", "checksum"]).drop_nulls()
-    by_checksum = dict(zip(catalog["checksum"].str.to_lowercase(), catalog["id"]))
-    seen: set[int] = set()
-    added = 0
-    with open_archive(source) as archive, ProgressLog("Importing archive") as progress:
-        for member in archive:
-            path = PurePosixPath(member.name)
-            if not member.isfile() or path.suffix.lower() != ".osu":
-                continue
-            progress.update()
-            content = archive.extractfile(member).read()  # type: ignore[union-attr]
-            if not is_osu_file(content):
-                continue
-            beatmap_id = resolve_id(path.stem, content, by_checksum)
-            if beatmap_id is None or beatmap_id in seen:
-                continue
-            seen.add(beatmap_id)
-            destination = map_path(beatmap_id, BEATMAPS_DIR)
-            if not destination.exists():
-                write_map(destination, content)
-                added += 1
-    print(f"Imported {added:,} new of {len(seen):,} maps from {source}", flush=True)
-    return seen

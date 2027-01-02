@@ -323,12 +323,8 @@ class SQLiteCache:
             ).fetchone()
             if row is not None and row[0] != run_id:
                 conn.execute("DROP TABLE IF EXISTS embeddings")
-                conn.execute("DROP TABLE IF EXISTS unavailable_beatmaps")
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS embeddings (beatmap_id INTEGER PRIMARY KEY, embedding BLOB NOT NULL, density REAL NOT NULL, difficulties BLOB NOT NULL, metadata_json TEXT NOT NULL, created_at INTEGER NOT NULL)"
-            )
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS unavailable_beatmaps (beatmap_id INTEGER PRIMARY KEY, reason TEXT NOT NULL, created_at INTEGER NOT NULL)"
             )
             conn.execute(
                 "INSERT OR REPLACE INTO cache_metadata (key, value) VALUES ('run_id', ?)",
@@ -375,23 +371,6 @@ class SQLiteCache:
     def delete(self, beatmap_id: int) -> None:
         with self._connect() as conn:
             conn.execute("DELETE FROM embeddings WHERE beatmap_id = ?", (beatmap_id,))
-
-    def is_unavailable(self, beatmap_id: int) -> bool:
-        with self._connect() as conn:
-            return (
-                conn.execute(
-                    "SELECT 1 FROM unavailable_beatmaps WHERE beatmap_id = ?",
-                    (beatmap_id,),
-                ).fetchone()
-                is not None
-            )
-
-    def mark_unavailable(self, beatmap_id: int, reason: str) -> None:
-        with self._connect() as conn:
-            conn.execute(
-                "INSERT OR REPLACE INTO unavailable_beatmaps (beatmap_id, reason, created_at) VALUES (?, ?, ?)",
-                (beatmap_id, reason, int(time.time())),
-            )
 
 
 def mode_beatmaps(mode: str, ids: list[int], stars: np.ndarray) -> pl.DataFrame:

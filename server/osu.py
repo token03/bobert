@@ -13,6 +13,8 @@ from urllib.parse import urlencode
 
 import httpx
 
+from core.mirrors import BeatmapUnavailableError
+
 log = logging.getLogger("uvicorn.error")
 
 OSU_API_VERSION = "20241024"
@@ -21,10 +23,6 @@ REQUEST_INTERVAL_SECONDS = 1.0
 MAX_PLAYS = 100
 PLAYS_TTL_SECONDS = 24 * 60 * 60
 MAX_BACKOFF_SECONDS = 600.0
-
-
-class BeatmapUnavailableError(ValueError):
-    pass
 
 
 class OsuUnavailableError(RuntimeError):
@@ -48,8 +46,6 @@ class OsuClient:
         self._next_request = 0.0
         self._blocked_until = 0.0
         self._backoff = 0.0
-        self._metadata: dict[int, dict[str, Any]] = {}
-        self._metadata_tasks: dict[int, asyncio.Task[dict[str, Any]]] = {}
         self._plays = sqlite3.connect(plays_cache, isolation_level=None)
         self._plays.executescript(
             """
@@ -176,35 +172,10 @@ class OsuClient:
             return self._token
 
     async def metadata(self, beatmap_id: int) -> dict[str, Any]:
-        cached = self._metadata.get(beatmap_id)
-        if cached is not None:
-            return cached
-        task = self._metadata_tasks.get(beatmap_id)
-        if task is None:
-            task = asyncio.create_task(self._fetch_metadata(beatmap_id))
-            self._metadata_tasks[beatmap_id] = task
-        try:
-            metadata = await asyncio.shield(task)
-            self._metadata[beatmap_id] = metadata
-            if len(self._metadata) > 256:
-                self._metadata.pop(next(iter(self._metadata)))
-            return metadata
-        finally:
-            if task.done() and self._metadata_tasks.get(beatmap_id) is task:
-                self._metadata_tasks.pop(beatmap_id, None)
-
-    def forget_metadata(self, beatmap_id: int) -> None:
-        self._metadata.pop(beatmap_id, None)
-
-    async def _fetch_metadata(self, beatmap_id: int) -> dict[str, Any]:
-        data = await self._get("beatmaps", [("ids[]", int(beatmap_id))])
-        beatmaps = data.get("beatmaps", []) if isinstance(data, dict) else []
-        if not beatmaps:
-            raise BeatmapUnavailableError(f"beatmap {beatmap_id} is unavailable")
-        metadata = parse_beatmap_metadata(beatmaps[0])
-        if metadata.get("deleted_at"):
-            raise BeatmapUnavailableError(f"beatmap {beatmap_id} is unavailable")
-        return metadata
+        data = await self._get("beatmaps", [("ids[]", beatmap_id)])
+        if not data["beatmaps"]:
+            raise BeatmapUnavailableError(beatmap_id)
+        return parse_beatmap_metadata(data["beatmaps"][0])
 
     async def top_plays(
         self, user_id: int, ruleset: str, limit: int

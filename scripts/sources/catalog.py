@@ -139,6 +139,6 @@ def unsettled_siblings(catalog: pd.DataFrame) -> set[int]:
 def refresh_metadata(ids: Collection[int] = ()) -> None:
     catalog = pd.read_parquet(BEATMAPS_PATH)
     settled = catalog.loc[catalog["status"].isin(SETTLED_STATUSES), "id"]
-    catalog = refresh(catalog, "Archive metadata", set(ids) - set(settled))
+    catalog = refresh(catalog, "New metadata", set(ids) - set(settled))
     catalog = refresh(catalog, "Sibling metadata", unsettled_siblings(catalog))
     write_catalog(catalog)

@@ -5,8 +5,8 @@ Run any of these with `uv run <command>`. Add `--help` to see the options.
 | Command | What it does |
 | --- | --- |
 | **Data** | |
-| `update` | Add new maps from data.ppy.sh, drop deleted ones, and rebuild everything the site needs |
-| `sync-maps` | Same, but from Beatconnect |
+| `update` | Add the new maps in `data/beatmaps`, drop deleted ones, and rebuild everything the site needs |
+| `sync-maps` | Same, but download new and changed maps first |
 | `fetch-collections` | Refresh the osu!collector and osu!stats collections |
 | `build-features` | Turn stored maps into model inputs |
 | `build-strains` | Calculate the difficulty values used in training |

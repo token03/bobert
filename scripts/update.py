@@ -16,17 +16,11 @@ from scripts.dataset.strains import build_strains
 from scripts.search_catalog import build_search
 from scripts.sources.beatconnect import sync
 from scripts.sources.catalog import deleted_maps, refresh_metadata
-from scripts.sources.files import download, import_archive, latest_archive, stale_maps
+from scripts.sources.files import download, stale_maps
 
 
 def step(name: str) -> None:
     print(f"== {name}", flush=True)
-
-
-def version_parser(description: str) -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("version", nargs="?", default="current")
-    return parser
 
 
 def rebuild_run(
@@ -55,31 +49,27 @@ def rebuild_run(
 
 
 def main() -> None:
-    parser = version_parser(
-        "Add the ranked and loved maps from an osu! archive that are not stored yet, "
-        "fetch metadata for archive maps not yet ranked or loved in the catalog, "
-        "mark difficulties deleted from ranked and loved sets, "
-        "extend features and strains, embed them and rebuild the search files"
+    parser = argparse.ArgumentParser(
+        description="Mark difficulties deleted from ranked and loved sets, "
+        "extend features and strains with the stored maps that are missing them, "
+        "embed them and rebuild the search files"
     )
-    parser.add_argument(
-        "--archive",
-        help="Path or URL of an osu! archive (default: newest on data.ppy.sh)",
-    )
+    parser.add_argument("version", nargs="?", default="current")
     args = parser.parse_args()
     run = RUNS_DIR / args.version
     modes = run_modes(run)
-    archive = args.archive or latest_archive()
-    step(f"Importing {archive}")
-    refresh_metadata(import_archive(archive))
+    step("Refreshing metadata")
+    refresh_metadata()
     rebuild_run(run, modes, refresh=set())
 
 
 def sync_maps() -> None:
-    parser = version_parser(
-        "Sync metadata from Beatconnect, download new and changed .osu files from mirrors, "
+    parser = argparse.ArgumentParser(
+        description="Sync metadata from Beatconnect, download new and changed .osu files from mirrors, "
         "extend features and strains, embed the changed maps and rebuild the search "
         "files"
     )
+    parser.add_argument("version", nargs="?", default="current")
     parser.add_argument(
         "--since",
         type=date.fromisoformat,

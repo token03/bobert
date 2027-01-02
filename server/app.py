@@ -41,13 +41,13 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
-from core.mirrors import MirrorPool, MirrorsUnavailableError
+from core.mirrors import BeatmapUnavailableError, MirrorPool, MirrorsBusyError
 from core.modes import MODES, ModeName
 from server import auth
 from server.mods import ModCombo, mod_combo
+from server.new_maps import Misses, NewMaps
 from server.osu import (
     MAX_PLAYS,
-    BeatmapUnavailableError,
     OsuClient,
     OsuUnavailableError,
 )
@@ -56,7 +56,6 @@ from server.runtime import (
     CACHE_DB,
     Runtime,
     RuntimeRegistry,
-    metadata_complete,
     metadata_mode,
     public_summary,
 )
@@ -65,7 +64,6 @@ MAX_RECOMMEND_TOP_K = 1000
 MAX_RECOMMEND_DEPTH = 5000
 MAX_RECOMMEND_SOURCES = 100
 MAX_UNINDEXED_SOURCES = 5
-MIRROR_PATIENCE_SECONDS = 10.0
 DEV_USERNAME = os.getenv("DEV_USERNAME")
 MODE_BY_LABEL = {mode.label: name for name, mode in MODES.items()}
 
@@ -324,16 +322,17 @@ class RequestLoggingMiddleware:
 
 _runtime: RuntimeRegistry | None = None
 _osu: OsuClient | None = None
-_mirrors: MirrorPool | None = None
+_new_maps: NewMaps | None = None
 _http_client: httpx.AsyncClient | None = None
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global _http_client, _mirrors, _osu, _runtime
-    _mirrors = MirrorPool(
+    global _http_client, _new_maps, _osu, _runtime
+    mirrors = MirrorPool(
         os.environ["MIRROR_CONTACT"], os.environ.get("BEATCONNECT_API_TOKEN")
     )
+    misses = Misses(CACHE_DB.with_name("misses.sqlite"))
     _http_client = httpx.AsyncClient(
         timeout=20.0,
         limits=httpx.Limits(max_keepalive_connections=50, max_connections=100),
@@ -342,12 +341,14 @@ async def lifespan(_: FastAPI):
         _runtime = await run_in_threadpool(RuntimeRegistry)
         _osu = OsuClient(_http_client, CACHE_DB.with_name("plays.sqlite"))
         await _osu.start()
+        _new_maps = NewMaps(_osu, mirrors, misses)
         yield
     finally:
         await _http_client.aclose()
         _http_client = None
-        _mirrors.close()
-        _mirrors = None
+        _new_maps = None
+        mirrors.close()
+        misses.close()
         if _osu is not None:
             _osu.close()
         _osu = None
@@ -368,15 +369,20 @@ app.add_middleware(RequestLoggingMiddleware)
 
 
 @app.exception_handler(OsuUnavailableError)
-@app.exception_handler(MirrorsUnavailableError)
+@app.exception_handler(MirrorsBusyError)
 def upstream_unavailable(
-    _: Request, exc: OsuUnavailableError | MirrorsUnavailableError
+    _: Request, exc: OsuUnavailableError | MirrorsBusyError
 ) -> JSONResponse:
     return JSONResponse(
         {"detail": str(exc)},
         status_code=503,
         headers={"Retry-After": str(math.ceil(exc.retry_after))},
     )
+
+
+@app.exception_handler(BeatmapUnavailableError)
+def beatmap_unavailable(_: Request, exc: BeatmapUnavailableError) -> JSONResponse:
+    return JSONResponse({"detail": str(exc)}, status_code=404)
 
 
 @app.exception_handler(RequestValidationError)
@@ -537,23 +543,12 @@ async def recommend(request: Request, payload: RecommendRequest) -> dict[str, An
     filters = payload.filters.model_dump_json(exclude_defaults=True)
     if filters != "{}":
         log_fields["filters"] = filters
-    inferred_metadata = {}
     mode = payload.mode
     if mode is None:
         mode = await run_in_threadpool(_runtime.source_mode, beatmap_ids[0])
         if mode is None:
-            try:
-                metadata = await get_osu().metadata(beatmap_ids[0])
-                if not metadata_complete(metadata):
-                    raise BeatmapUnavailableError(
-                        f"beatmap {beatmap_ids[0]} is unavailable"
-                    )
-                mode = metadata_mode(metadata)
-                inferred_metadata[beatmap_ids[0]] = metadata
-            except BeatmapUnavailableError as exc:
-                raise HTTPException(status_code=404, detail=str(exc)) from exc
-            except ValueError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            metadata = await get_new_maps().metadata(beatmap_ids[0])
+            mode = metadata_mode(metadata)
     log_fields["mode"] = mode
     runtime = get_runtime(mode)
     try:
@@ -575,43 +570,10 @@ async def recommend(request: Request, payload: RecommendRequest) -> dict[str, An
         if memory is None:
             memory = await run_in_threadpool(runtime.cached_embedding, beatmap_id)
         if memory is None:
-            if await run_in_threadpool(runtime.cache.is_unavailable, beatmap_id):
-                raise HTTPException(
-                    status_code=404, detail=f"beatmap {beatmap_id} is unavailable"
-                )
             try:
-                metadata = inferred_metadata.get(
-                    beatmap_id
-                ) or await get_osu().metadata(beatmap_id)
-                if not metadata_complete(metadata):
-                    raise BeatmapUnavailableError(
-                        f"beatmap {beatmap_id} is unavailable"
-                    )
-                runtime.validate_source(beatmap_id, metadata)
-                content = await run_in_threadpool(
-                    get_mirrors().download,
-                    beatmap_id,
-                    metadata["beatmapset_id"],
-                    metadata["checksum"],
-                    MIRROR_PATIENCE_SECONDS,
-                )
-                embedding = await run_in_threadpool(
-                    runtime.infer_and_store,
-                    beatmap_id,
-                    content,
-                    metadata,
-                )
-            except MirrorsUnavailableError:
-                get_osu().forget_metadata(beatmap_id)
-                raise
-            except BeatmapUnavailableError as exc:
-                await run_in_threadpool(
-                    runtime.cache.mark_unavailable, beatmap_id, str(exc)
-                )
-                raise HTTPException(status_code=404, detail=str(exc)) from exc
+                memory = await get_new_maps().add(runtime, beatmap_id)
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
-            memory = embedding, metadata
             cache_status = "miss"
         embedding, metadata = memory
         try:
@@ -757,10 +719,10 @@ def get_osu() -> OsuClient:
     return _osu
 
 
-def get_mirrors() -> MirrorPool:
-    if _mirrors is None:
-        raise RuntimeError("mirrors are not initialized")
-    return _mirrors
+def get_new_maps() -> NewMaps:
+    if _new_maps is None:
+        raise RuntimeError("new maps are not initialized")
+    return _new_maps
 
 
 def request_client_ip(scope: dict[str, Any], raw_headers: Any) -> str:
