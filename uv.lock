@@ -73,21 +73,17 @@ version = "0.1.0"
 source = { editable = "." }
 default-groups = ["train"]
 dependencies = [
-    { name = "brotli" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "huggingface-hub" },
     { name = "numpy" },
-    { name = "omegaconf" },
     { name = "parsecore-native", version = "0.1.0", source = { url = "https://github.com/token03/parsecore/releases/download/native-v0.1.0/parsecore_native-0.1.0-cp310-abi3-manylinux_2_28_aarch64.whl" }, marker = "platform_machine != 'x86_64'" },
     { name = "parsecore-native", version = "0.1.0", source = { url = "https://github.com/token03/parsecore/releases/download/native-v0.1.0/parsecore_native-0.1.0-cp310-abi3-manylinux_2_28_x86_64.whl" }, marker = "platform_machine == 'x86_64'" },
     { name = "polars" },
     { name = "pyarrow" },
     { name = "python-dotenv" },
-    { name = "pyyaml" },
     { name = "safetensors" },
     { name = "uvicorn", extra = ["standard"] },
-    { name = "zstandard" },
 ]
 
 [package.dev-dependencies]
@@ -95,10 +91,12 @@ serve = [
     { name = "torch", version = "2.11.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" } },
 ]
 train = [
+    { name = "brotli" },
     { name = "dion" },
     { name = "duckdb" },
     { name = "matplotlib" },
     { name = "mypy" },
+    { name = "omegaconf" },
     { name = "pandas" },
     { name = "plotly" },
     { name = "rapidfuzz" },
@@ -109,35 +107,34 @@ train = [
     { name = "torch", version = "2.11.0", source = { registry = "https://pypi.org/simple" }, marker = "(platform_machine != 'x86_64' and extra == 'group-6-bobert-train') or (extra == 'group-6-bobert-serve' and extra == 'group-6-bobert-train')" },
     { name = "torch", version = "2.11.0+cu128", source = { registry = "https://download.pytorch.org/whl/cu128" }, marker = "(platform_machine == 'x86_64' and extra == 'group-6-bobert-train') or (extra == 'group-6-bobert-serve' and extra == 'group-6-bobert-train')" },
     { name = "umap-learn" },
+    { name = "zstandard" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "brotli", specifier = ">=1.2.0" },
     { name = "fastapi", specifier = ">=0.116.0" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "huggingface-hub", specifier = ">=1.0" },
     { name = "numpy", specifier = ">=2.2,<2.3" },
-    { name = "omegaconf", specifier = ">=2.3.0" },
     { name = "parsecore-native", marker = "platform_machine != 'aarch64' and platform_machine != 'x86_64'" },
     { name = "parsecore-native", marker = "platform_machine == 'aarch64'", url = "https://github.com/token03/parsecore/releases/download/native-v0.1.0/parsecore_native-0.1.0-cp310-abi3-manylinux_2_28_aarch64.whl" },
     { name = "parsecore-native", marker = "platform_machine == 'x86_64'", url = "https://github.com/token03/parsecore/releases/download/native-v0.1.0/parsecore_native-0.1.0-cp310-abi3-manylinux_2_28_x86_64.whl" },
     { name = "polars", specifier = ">=1.35.1" },
     { name = "pyarrow", specifier = ">=21.0.0" },
     { name = "python-dotenv", specifier = ">=1.1.1" },
-    { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "safetensors", specifier = ">=0.6" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.35.0" },
-    { name = "zstandard", specifier = ">=0.25.0" },
 ]
 
 [package.metadata.requires-dev]
 serve = [{ name = "torch", specifier = "==2.11.0", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "bobert", group = "serve" } }]
 train = [
+    { name = "brotli", specifier = ">=1.2.0" },
     { name = "dion", git = "https://github.com/microsoft/dion.git?rev=e64832041d8e01989abf609c9550f6307efbff2a" },
     { name = "duckdb", specifier = ">=1.5.4" },
     { name = "matplotlib", specifier = ">=3.10.6" },
     { name = "mypy", specifier = ">=1.18" },
+    { name = "omegaconf", specifier = ">=2.3.0" },
     { name = "pandas", specifier = ">=2.3.3" },
     { name = "plotly", specifier = ">=6.3.0" },
     { name = "rapidfuzz", specifier = ">=3.14.5" },
@@ -148,6 +145,7 @@ train = [
     { name = "torch", marker = "platform_machine != 'x86_64'", specifier = "==2.11.0" },
     { name = "torch", marker = "platform_machine == 'x86_64'", specifier = "==2.11.0", index = "https://download.pytorch.org/whl/cu128", conflict = { package = "bobert", group = "train" } },
     { name = "umap-learn", specifier = ">=0.5.9.post2" },
+    { name = "zstandard", specifier = ">=0.25.0" },
 ]
 
 [[package]]

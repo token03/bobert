@@ -6,26 +6,23 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 
 dependencies = [
-    "brotli>=1.2.0",
     "fastapi>=0.116.0",
     "httpx>=0.28.1",
     "huggingface-hub>=1.0",
     "numpy>=2.2,<2.3",
-    "omegaconf>=2.3.0",
     "parsecore-native",
     "polars>=1.35.1",
     "pyarrow>=21.0.0",
     "python-dotenv>=1.1.1",
-    "pyyaml>=6.0.3",
     "safetensors>=0.6",
     "uvicorn[standard]>=0.35.0",
-    "zstandard>=0.25.0",
 ]
 
 [dependency-groups]
 serve = ["torch==2.11.0"]
 train = [
     "torch==2.11.0",
+    "brotli>=1.2.0",
     "dion",
     "duckdb>=1.5.4",
     "matplotlib>=3.10.6",
@@ -38,6 +35,8 @@ train = [
     "seaborn>=0.13.2",
     "umap-learn>=0.5.9.post2",
     "mypy>=1.18",
+    "omegaconf>=2.3.0",
+    "zstandard>=0.25.0",
 ]
 
 [project.scripts]
