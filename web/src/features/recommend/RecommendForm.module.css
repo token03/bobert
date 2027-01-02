@@ -10,27 +10,10 @@
 .control-panel {
   --control-height: 36px;
   display: grid;
-  gap: var(--space-xs);
-  border: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-lg);
   border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  background: var(--bg);
   padding: var(--space-lg) 0;
-}
-
-.search-pill input {
-  width: 100%;
-  min-height: var(--control-height);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--input);
-  color: var(--text);
-  outline: none;
-  padding: calc(var(--space-lg) + var(--space-2xs)) calc(var(--space-xl) + var(--space-2xs));
-}
-
-.search-pill input::placeholder {
-  color: var(--text-faint);
 }
 
 .control-panel button {
@@ -38,18 +21,6 @@
   border-radius: var(--radius-sm);
   cursor: pointer;
   font-weight: var(--font-weight-bold);
-  text-decoration: none;
-}
-
-.control-panel button:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.primary-controls {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-lg);
 }
 
 .search-row,
@@ -132,36 +103,19 @@
   }
 }
 
-.field {
-  display: grid;
-  gap: calc(var(--space-md) + var(--space-2xs));
-}
-
 .search-field {
-  flex: 1;
-  gap: 0;
-  min-width: 0;
-}
-
-.input-with-status {
   position: relative;
-  display: block;
+  flex: 1;
   min-width: 0;
 }
 
 .search-pill {
-  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-md);
   overflow: hidden;
   height: var(--control-height);
-  min-height: var(--control-height);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  box-sizing: border-box;
-  padding: 0 0 0 var(--space-xl);
+  padding-left: var(--space-xl);
 }
 
 .search-entry {
@@ -170,26 +124,23 @@
   min-width: 0;
 }
 
-.search-pill:focus-within {
-  border-color: var(--border);
-  box-shadow: none;
-}
-
 .search-pill input {
   flex: 1;
-  width: auto;
   min-width: 0;
   min-height: var(--control-height);
   border: 0;
-  border-radius: var(--radius-sm);
+  outline: none;
   background: transparent;
-  font-size: var(--font-size-control);
+  color: var(--text);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: 0.01em;
   line-height: 1;
   padding: 0;
 }
 
-.search-pill input:focus {
-  box-shadow: none;
+.search-pill input::placeholder {
+  color: var(--text-faint);
 }
 
 .beatmap-tokens {
@@ -214,7 +165,6 @@
   min-width: calc-size(max-content, min(size, 112px));
   max-width: 100%;
   height: 24px;
-  border: 0;
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
@@ -252,9 +202,7 @@
 
 .control-panel .beatmap-token button:hover,
 .control-panel .beatmap-token button:focus-visible {
-  background: transparent;
   color: var(--text);
-  outline: none;
 }
 
 .beatmap-token button svg {
@@ -274,14 +222,6 @@
 .reset-button:hover,
 .reset-button:focus-visible {
   color: var(--text);
-}
-
-.search-pill input {
-  color: var(--text);
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-medium);
-  letter-spacing: 0.01em;
-  line-height: 1;
 }
 
 .filter,
@@ -352,7 +292,6 @@
 .filter-clear:hover,
 .filter-clear:focus-visible {
   color: var(--text);
-  outline: none;
 }
 
 .filter-clear svg {
@@ -386,10 +325,6 @@
 .range-controls {
   gap: var(--space-2xl);
   padding-right: var(--space-lg);
-}
-
-.filter-options + .range-controls {
-  margin-left: var(--space-lg);
 }
 
 .range-input {
@@ -654,10 +589,6 @@
   transition: opacity 0.12s ease, transform 0.12s ease;
 }
 
-.field-error-popover p {
-  margin: 0;
-}
-
 .field-error-popover[data-starting-style],
 .field-error-popover[data-ending-style] {
   opacity: 0;
@@ -680,17 +611,12 @@
   .search-pill {
     flex-wrap: wrap;
     height: auto;
-    gap: var(--space-md);
     padding: 0;
     overflow: visible;
   }
 
   .search-entry {
-    position: relative;
-    display: flex;
-    align-items: center;
     width: 100%;
-    min-width: 0;
     padding: 0 var(--space-2xl);
     background: var(--input);
     border: 1px solid var(--border);
@@ -698,9 +624,6 @@
   }
 
   .search-pill input {
-    flex-basis: 100%;
-    min-width: 0;
-    width: 100%;
     font-size: 16px;
   }
 
@@ -711,7 +634,6 @@
   .beatmap-token {
     min-width: calc-size(max-content, min(size, 160px));
     height: 44px;
-    border-radius: var(--radius-sm);
     padding-left: var(--space-xl);
   }
 

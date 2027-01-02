@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Combobox } from '@base-ui/react/combobox'
 import { ArrowLeft, Star } from '@phosphor-icons/react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { parseBeatmapIds } from '../../shared/beatmapIds'
-import { formatDifficultyStat, formatLength, formatNumber } from '../../shared/format'
+import { difficultyStats, formatFixedNumber, formatLength } from '../../shared/format'
+import type { Mode } from '../../shared/types'
+import { coverUrl } from '../../shared/urls'
 import type { SearchSet } from './search'
 import { searchBeatmaps, startSearch } from './searchClient'
 import styles from './BeatmapSearch.module.css'
-import type { Mode } from '../../shared/types'
 
 type Props = {
   mode: Mode
@@ -28,7 +30,6 @@ function median(values: number[]): number | null {
 
 export function BeatmapSearch({ mode, query, hasSelection, onQuery, onSelect, onRemoveLast }: Props) {
   const [anchor, setAnchor] = useState<Element | null>(null)
-  const [searchResult, setSearchResult] = useState<{ query: string; sets: SearchSet[]; status: string }>({ query: '', sets: [], status: '' })
   const [open, setOpen] = useState(false)
   const [highlighted, setHighlighted] = useState<string | null>(null)
   const [selectedSet, setSelectedSet] = useState<SearchSet | null>(null)
@@ -45,25 +46,18 @@ export function BeatmapSearch({ mode, query, hasSelection, onQuery, onSelect, on
     const timer = setTimeout(startSearch, 400)
     return () => clearTimeout(timer)
   }, [])
-  useEffect(() => {
-    if (query.trim().length < 2 || parseBeatmapIds(query)) return
-    let active = true
-    const timer = setTimeout(() => {
-      void searchBeatmaps(query, mode).then((results) => {
-        if (!active) return
-        setSearchResult({ query, sets: results, status: results.length ? '' : 'No matching beatmaps' })
-      }).catch((error: Error) => {
-        if (!active) return
-        setSearchResult({ query, sets: [], status: error.message })
-      })
-    }, 30)
-    return () => { active = false; clearTimeout(timer) }
-  }, [query, mode])
 
   const visible = query.trim().length >= 2 && !parseBeatmapIds(query)
-  const searching = visible && searchResult.query !== query
-  const results = visible ? searchResult.sets : []
-  const status = visible ? (searching ? (results.length ? '' : 'Searching…') : searchResult.status) : ''
+  const search = useQuery({
+    queryKey: ['search', mode, query],
+    queryFn: () => searchBeatmaps(query, mode),
+    enabled: visible,
+    placeholderData: keepPreviousData,
+    staleTime: Infinity,
+    retry: false,
+  })
+  const results = visible ? search.data ?? [] : []
+  const status = search.error?.message ?? (results.length ? '' : search.isFetching ? 'Searching…' : 'No matching beatmaps')
   const diffs = selectedSet?.diffs ?? []
   const bpm = median(diffs.map((diff) => diff.bpm).filter((value) => value > 0))
   const length = median(diffs.map((diff) => diff.length).filter((value) => value > 0))
@@ -107,7 +101,7 @@ export function BeatmapSearch({ mode, query, hasSelection, onQuery, onSelect, on
         setHighlighted(null)
         onQuery(value)
       }}
-      open={open && visible && Boolean(results.length || selectedSet || status)}
+      open={open && visible}
       onOpenChange={(nextOpen, details) => {
         if (!nextOpen && selectedSet && details.reason === 'escape-key') {
           details.cancel()
@@ -174,31 +168,27 @@ export function BeatmapSearch({ mode, query, hasSelection, onQuery, onSelect, on
             {selectedSet && (
               <div className={styles.detailHeading}>
                 <button type="button" onClick={() => { back(); inputElement.current?.focus() }} aria-label="Back to beatmapsets"><ArrowLeft /></button>
-                <span className={styles.cover} style={{ backgroundImage: `url(https://assets.ppy.sh/beatmaps/${selectedSet.id}/covers/list.jpg)` }} />
+                <span className={styles.cover} style={{ backgroundImage: `url(${coverUrl(selectedSet.id)})` }} />
                 <span className={styles.info}><strong>{selectedSet.title}</strong><small>{selectedSet.artist} · {selectedSet.creator}</small></span>
-                {bpm !== null && length !== null ? <span className={styles.tempo}>{formatNumber(bpm, 0)} BPM · {formatLength(length)}</span> : null}
-                <span className={styles.meta}>
-                  <span data-status={selectedSet.status}>{statusLabel(selectedSet.status)}</span>
-                </span>
+                {bpm !== null && length !== null ? <span className={styles.tempo}>{formatFixedNumber(bpm, 0)} BPM · {formatLength(length)}</span> : null}
+                <span className={styles.meta}><span data-status={selectedSet.status}>{statusLabel(selectedSet.status)}</span></span>
               </div>
             )}
             {!selectedSet && status && <div className={styles.status} role="status">{status}</div>}
-            <Combobox.List aria-busy={searching}>
+            <Combobox.List aria-busy={search.isFetching}>
               {selectedSet ? diffs.map((diff) => (
                 <Combobox.Item key={diff.id} value={`map:${diff.id}`} className={styles.item}>
                   <span className={styles.version}>{diff.version}</span>
                   <span className={styles.difficulty}>
-                    {([...(mode === 'std' || mode === 'catch' ? [['AR', diff.ar] as const] : []), ...(mode !== 'taiko' ? [[mode === 'mania' ? 'KY' : 'CS', diff.cs] as const] : []), ['OD', diff.od] as const, ['HP', diff.hp] as const]).map(([label, value]) => (
-                      <span key={label}><span className={styles.difficultyLabel}>{label}</span>{formatDifficultyStat(value)}</span>
+                    {difficultyStats(mode, diff).map(({ label, value }) => (
+                      <span key={label}><span className={styles.difficultyLabel}>{label}</span>{value}</span>
                     ))}
                   </span>
-                  <span className={styles.stats}>
-                    <span className={styles.stars} aria-label={`${diff.stars?.toFixed(2) ?? 'Unknown'} stars`}><Star aria-hidden="true" />{diff.stars?.toFixed(2) ?? '—'}</span>
-                  </span>
+                  <span className={styles.stars} aria-label={`${formatFixedNumber(diff.stars, 2)} stars`}><Star aria-hidden="true" />{formatFixedNumber(diff.stars, 2)}</span>
                 </Combobox.Item>
               )) : results.map((set) => (
                 <Combobox.Item key={set.id} value={set.diffs.length === 1 ? `map:${set.diffs[0].id}` : `set:${set.id}`} className={styles.set}>
-                  <span className={styles.cover} style={{ backgroundImage: `url(https://assets.ppy.sh/beatmaps/${set.id}/covers/list.jpg)` }} />
+                  <span className={styles.cover} style={{ backgroundImage: `url(${coverUrl(set.id)})` }} />
                   <span className={styles.info}>
                     <strong>{set.title}</strong>
                     <small>{set.artist} · {set.creator}{set.year && <span className={styles.year}> · {set.year}</span>}</small>

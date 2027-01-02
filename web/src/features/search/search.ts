@@ -2,7 +2,7 @@ const SEARCH_TERM = /[0-9a-z\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af
 const COMBINING_MARKS = /[\u0300-\u036f]/g
 const REPEATED_LETTER = /([0-9a-z])\1+/g
 
-export type SearchDiff = {
+type SearchDiff = {
   id: number
   version: string
   stars: number | null
@@ -48,11 +48,11 @@ export type SearchCorpus = {
   postingBlob: Uint8Array
 }
 
-export function tokenize(text: string): string[] {
+function tokenize(text: string): string[] {
   return foldText(text).match(SEARCH_TERM) ?? []
 }
 
-export function decodeVarint(blob: Uint8Array, cursor: { offset: number }): number {
+function decodeVarint(blob: Uint8Array, cursor: { offset: number }): number {
   let value = 0
   let shift = 0
   while (true) {
@@ -65,7 +65,7 @@ export function decodeVarint(blob: Uint8Array, cursor: { offset: number }): numb
   }
 }
 
-export function postingDocuments(corpus: SearchCorpus, term: number): number[] {
+function postingDocuments(corpus: SearchCorpus, term: number): number[] {
   const cursor = { offset: corpus.postingStarts[term] }
   const documents: number[] = []
   let previous = 0
@@ -76,7 +76,7 @@ export function postingDocuments(corpus: SearchCorpus, term: number): number[] {
   return documents
 }
 
-export function setDiffs(corpus: SearchCorpus, set: number): SearchDiff[] {
+function setDiffs(corpus: SearchCorpus, set: number): SearchDiff[] {
   const start = corpus.setDiffStart[set]
   const diffs: SearchDiff[] = []
   for (let index = 0; index < corpus.setDiffCount[set]; index++) {
@@ -361,6 +361,14 @@ function fieldInfo(text: string): FieldInfo {
   return { tokens, packed: tokens.join('') }
 }
 
+function documentFields(data: SearchCorpus, document: number) {
+  return {
+    title: fieldInfo(data.strings[data.setTitle[document]]),
+    artist: fieldInfo(data.strings[data.setArtist[document]]),
+    creator: fieldInfo(data.strings[data.setCreator[document]]),
+  }
+}
+
 function strongMatch(token: TokenText, field: FieldInfo): number {
   if (field.tokens.includes(token.text)) return 1
   if (token.text.length < 2) return 0
@@ -475,26 +483,21 @@ export function searchCorpus(data: SearchCorpus, query: string): SearchSet[] {
     ranked.sort((left, right) => right.score - left.score || right.stars - left.stars)
     ranked = ranked.slice(0, RERANK_LIMIT)
   }
-  const spaced = words.join(' ')
   const packedNeedle = words.join('')
   for (const entry of ranked) {
-    const title = fieldInfo(data.strings[data.setTitle[entry.document]])
-    const artist = fieldInfo(data.strings[data.setArtist[entry.document]])
-    const creator = fieldInfo(data.strings[data.setCreator[entry.document]])
+    const { title, artist, creator } = documentFields(data, entry.document)
     let fields = 0
     for (const token of tokens) {
       fields += TITLE_BOOST * strongMatch(token, title) + ARTIST_BOOST * strongMatch(token, artist) + CREATOR_BOOST * strongMatch(token, creator)
     }
     entry.score += fields / tokens.length
-    entry.score += Math.max(similarity(spaced, title.packed), similarity(packedNeedle, title.packed), similarity(packedNeedle, artist.packed + title.packed + creator.packed))
+    entry.score += Math.max(similarity(packedNeedle, title.packed), similarity(packedNeedle, artist.packed + title.packed + creator.packed))
     entry.score += Math.min(entry.stars / 100, POPULARITY_STARS) * POPULARITY_WEIGHT
   }
   ranked.sort((left, right) => right.score - left.score || right.stars - left.stars)
   if (ranked.length > FUZZY_RERANK_LIMIT) ranked.length = FUZZY_RERANK_LIMIT
   for (const entry of ranked) {
-    const title = fieldInfo(data.strings[data.setTitle[entry.document]])
-    const artist = fieldInfo(data.strings[data.setArtist[entry.document]])
-    const creator = fieldInfo(data.strings[data.setCreator[entry.document]])
+    const { title, artist, creator } = documentFields(data, entry.document)
     entry.score += fuzzyFieldBonus(tokens, title, artist, creator)
   }
   ranked.sort((left, right) => right.score - left.score || right.stars - left.stars)

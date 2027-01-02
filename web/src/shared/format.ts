@@ -1,33 +1,18 @@
-import type { BeatmapMetadata } from './types'
-
-export function displayArtist(beatmap: BeatmapMetadata): string {
-  return beatmap.artist ?? 'Unknown artist'
-}
+import type { BeatmapMetadata, Mode } from './types'
 
 export function displayTitle(beatmap: BeatmapMetadata): string {
   return beatmap.title ?? `Beatmap ${beatmap.beatmap_id}`
 }
 
-export function formatNumber(value: number | null, digits: number): string {
-  if (value === null || Number.isNaN(value)) {
-    return '-'
-  }
-  return value.toFixed(digits).replace(/\.0+$/, '')
-}
-
 export function formatFixedNumber(value: number | null, digits: number): string {
-  if (value === null || Number.isNaN(value)) {
-    return '-'
-  }
-  return value.toFixed(digits)
+  return value === null ? '-' : value.toFixed(digits)
 }
 
 export function formatLength(value: number | null): string {
-  if (value === null || Number.isNaN(value)) {
+  if (value === null) {
     return '-'
   }
-
-  const totalSeconds = Math.max(0, Math.round(value))
+  const totalSeconds = Math.round(value)
   const minutes = Math.floor(totalSeconds / 60)
   const seconds = String(totalSeconds % 60).padStart(2, '0')
   return `${minutes}:${seconds}`
@@ -39,29 +24,33 @@ export function formatCount(value: number): string {
   return countFormat.format(value)
 }
 
-export function formatDifficultyStat(value: number | null): string {
-  return value === 10 ? '10\u2008' : formatFixedNumber(value, 1)
-}
-
 export function formatMatch(value: number): string {
   return `${(value * 100).toFixed(0)}%`
 }
 
-export function statusLabel(value: string | number | null): string {
-  const statuses: Record<string, string> = {
-    '-2': 'graveyard',
-    '-1': 'wip',
-    '0': 'pending',
-    '1': 'ranked',
-    '2': 'approved',
-    '3': 'qualified',
-    '4': 'loved',
-  }
+type DifficultyValues = Record<'ar' | 'cs' | 'od' | 'hp', number | null>
 
-  if (value === null || value === undefined || value === '') {
-    return 'unknown status'
+export function difficultyStats(mode: Mode, { ar, cs, od, hp }: DifficultyValues) {
+  const stats: [label: string, value: number | null][] = [['OD', od], ['HP', hp]]
+  if (mode !== 'taiko') {
+    stats.unshift([mode === 'mania' ? 'KY' : 'CS', cs])
   }
+  if (mode === 'std' || mode === 'catch') {
+    stats.unshift(['AR', ar])
+  }
+  return stats.map(([label, value]) => ({ label, value: value === 10 ? '10\u2008' : formatFixedNumber(value, 1) }))
+}
 
-  const status = String(value)
-  return statuses[status] ?? status
+const statusLabels: Record<string, string> = {
+  '-2': 'graveyard',
+  '-1': 'wip',
+  '0': 'pending',
+  '1': 'ranked',
+  '2': 'approved',
+  '3': 'qualified',
+  '4': 'loved',
+}
+
+export function statusLabel(status: string | null): string {
+  return status === null ? 'unknown status' : statusLabels[status] ?? status
 }

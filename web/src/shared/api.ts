@@ -1,9 +1,8 @@
 import createClient from 'openapi-fetch'
 import type { components, paths } from './schema'
-import type { Histogram, ModCombo, Mode, RecommendRequest } from './types'
+import type { ModCombo, Mode, RecommendRequest } from './types'
 
 const client = createClient<paths>()
-type Schemas = components['schemas']
 
 export class UnavailableBeatmapError extends Error {
   readonly beatmapId: number
@@ -30,77 +29,53 @@ export const retryWhenRateLimited = {
   retryDelay: (_failures: number, error: Error) => (error instanceof RateLimitError ? error.retryAfter : defaultRetryAfter) * 1000,
 }
 
-function requestError(error: unknown, response: Response): Error {
+type Reply<T> = { data?: T, error?: unknown, response: Response }
+
+async function unwrap<T>(reply: Reply<T> | Promise<Reply<T>>): Promise<T> {
+  const { data, error, response } = await reply
+  if (response.ok) {
+    return data as T
+  }
   if (response.status === 429) {
-    return new RateLimitError(Number(response.headers.get('Retry-After')) || defaultRetryAfter)
+    throw new RateLimitError(Number(response.headers.get('Retry-After')) || defaultRetryAfter)
   }
-  const detail = (error as { detail?: unknown } | undefined)?.detail
-  return new Error(typeof detail === 'string' ? detail : `Request failed with ${response.status}`)
+  const { detail, beatmap_id: beatmapId } = Object(error) as { detail?: unknown, beatmap_id?: number }
+  if (beatmapId !== undefined) {
+    throw new UnavailableBeatmapError(beatmapId)
+  }
+  throw new Error(typeof detail === 'string' ? detail : `Request failed with ${response.status}`)
 }
 
-export async function recommendBeatmaps(body: RecommendRequest, signal?: AbortSignal): Promise<Schemas['RecommendResponse']> {
-  const { data, error, response } = await client.POST('/api/recommend', {
-    body: { ...body, mode: undefined },
-    signal,
-  })
-  const unavailable = String((error as { detail?: unknown } | undefined)?.detail ?? '').match(/^beatmap (\d+) is unavailable$/)
-  if (response.status === 404 && unavailable) {
-    throw new UnavailableBeatmapError(Number(unavailable[1]))
-  }
-  if (!data) {
-    throw requestError(error, response)
-  }
-
-  return data
+export function recommendBeatmaps(body: RecommendRequest, signal: AbortSignal) {
+  return unwrap(client.POST('/api/recommend', { body, signal }))
 }
 
-export async function fetchDefaultRecommendations(mode: Mode, mods: ModCombo | undefined, seed: number, signal?: AbortSignal): Promise<Schemas['DefaultRecommendResponse']> {
-  const { data, error, response } = await client.GET('/api/recommend', { signal, params: { query: { mode, mods, seed } } })
-  if (!data) {
-    throw requestError(error, response)
-  }
-
-  return data
+export function fetchDefaultRecommendations(mode: Mode, mods: ModCombo | undefined, seed: number, signal: AbortSignal) {
+  return unwrap(client.GET('/api/recommend', { signal, params: { query: { mode, mods, seed } } }))
 }
 
-export async function fetchHistograms(mode: Mode, mods: ModCombo): Promise<Record<string, Histogram>> {
-  const { data, error, response } = await client.GET('/api/histograms/{mode}', { params: { path: { mode }, query: { mods } } })
-  if (!data) {
-    throw requestError(error, response)
-  }
-
-  return data
+export function fetchHistograms(mode: Mode, mods: ModCombo) {
+  return unwrap(client.GET('/api/histograms/{mode}', { params: { path: { mode }, query: { mods } } }))
 }
 
-const SESSION_HINT_COOKIE = 'bobert_logged_in'
-
-function hasSessionHint(): boolean {
-  return document.cookie.split('; ').some((cookie) => cookie.startsWith(`${SESSION_HINT_COOKIE}=`))
+export function fetchMyGroups(mode: Mode, signal: AbortSignal) {
+  return unwrap(client.GET('/api/me/groups', { signal, params: { query: { mode } } }))
 }
 
-export async function fetchSession(): Promise<Schemas['Session'] | null> {
-  if (!hasSessionHint()) return null
-  const { data, error, response } = await client.GET('/api/me')
-  if (response.status === 401) {
-    document.cookie = `${SESSION_HINT_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`
+export function logout() {
+  return unwrap(client.POST('/api/auth/logout'))
+}
+
+const sessionHintCookie = 'bobert_logged_in'
+
+export async function fetchSession(): Promise<components['schemas']['Session'] | null> {
+  if (!document.cookie.split('; ').some((cookie) => cookie.startsWith(`${sessionHintCookie}=`))) {
     return null
   }
-  if (!data) throw requestError(error, response)
-  return data
-}
-
-export async function fetchMyGroups(mode: Mode, signal?: AbortSignal): Promise<Schemas['GroupResponse']> {
-  const { data, error, response } = await client.GET('/api/me/groups', { signal, params: { query: { mode } } })
-  if (!data) {
-    throw requestError(error, response)
+  const reply = await client.GET('/api/me')
+  if (reply.response.status === 401) {
+    document.cookie = `${sessionHintCookie}=; Path=/; Max-Age=0; SameSite=Lax`
+    return null
   }
-
-  return data
-}
-
-export async function logout(): Promise<void> {
-  const { error, response } = await client.POST('/api/auth/logout')
-  if (!response.ok) {
-    throw requestError(error, response)
-  }
+  return unwrap(reply)
 }

@@ -1,4 +1,5 @@
 @import '@fontsource-variable/bricolage-grotesque/opsz.css';
+
 * {
   box-sizing: border-box;
 }
@@ -12,21 +13,19 @@ body {
   min-width: 320px;
   min-height: 100vh;
   margin: 0;
-  background: var(--bg);
 }
 
 button,
-input,
-select {
+input {
   font: inherit;
-}
-
-:focus-visible {
-  outline: none;
 }
 
 button {
   user-select: none;
+}
+
+:focus-visible {
+  outline: none;
 }
 
 svg {
@@ -36,28 +35,14 @@ svg {
   stroke-linecap: round;
 }
 
-h1,
 h2,
 p {
   margin: 0;
 }
 
-h1,
 h2 {
   color: var(--text);
   line-height: 1.05;
-}
-
-h1 {
-  max-width: 760px;
-  margin-bottom: 12px;
-  font-size: clamp(34px, 6vw, 68px);
-  letter-spacing: -0.06em;
-}
-
-h2 {
-  font-size: clamp(24px, 3vw, 34px);
-  letter-spacing: -0.04em;
 }
 
 a {

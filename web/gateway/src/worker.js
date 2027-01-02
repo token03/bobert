@@ -1,4 +1,3 @@
-const internal = /^\/api\/(players|users|beatmaps)\//
 const limited = new Set(["/api/recommend", "/api/me/groups"])
 
 function rateLimited(retryAfter) {
@@ -11,10 +10,6 @@ function rateLimited(retryAfter) {
 export default {
   async fetch(request, env) {
     const incoming = new URL(request.url)
-
-    if (internal.test(incoming.pathname)) {
-      return Response.json({ detail: "Not Found" }, { status: 404 })
-    }
 
     const ip = request.headers.get("CF-Connecting-IP")
     if (ip && limited.has(incoming.pathname)) {

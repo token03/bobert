@@ -1,41 +1,20 @@
 import { useEffect, useEffectEvent, useRef } from 'react'
-import type { CSSProperties } from 'react'
-import type { BeatmapMetadata, ModCombo } from '../../shared/types'
-import { ResultBeatmapCard } from './BeatmapCard'
+import type { ComponentProps, CSSProperties } from 'react'
+import type { BeatmapMetadata } from '../../shared/types'
+import { ResultCard } from './BeatmapCard'
 import cardStyles from './BeatmapCard.module.css'
 import styles from './ResultsList.module.css'
 
 const preloadMargin = '1500px'
 
-type ResultsListProps = {
+type ResultsListProps = Omit<ComponentProps<typeof ResultCard>, 'beatmap'> & {
   beatmaps: BeatmapMetadata[]
-  mods: ModCombo
-  showMatch: boolean
-  onCopy: (beatmapId: number) => Promise<void>
-  onSearch: (beatmap: BeatmapMetadata) => Promise<void>
-  isLoading: boolean
-  onPlayPreview: (beatmap: BeatmapMetadata) => Promise<void>
-  activePreviewSetId: number | null
-  isPreviewPlaying: boolean
 }
 
-export function ResultsList({ beatmaps, mods, showMatch, onCopy, onSearch, isLoading, onPlayPreview, activePreviewSetId, isPreviewPlaying }: ResultsListProps) {
+export function ResultsList({ beatmaps, ...props }: ResultsListProps) {
   return (
     <div className={styles['result-list']}>
-      {beatmaps.map((beatmap) => (
-        <ResultBeatmapCard
-          key={beatmap.beatmap_id}
-          beatmap={beatmap}
-          mods={mods}
-          showMatch={showMatch}
-          onCopy={onCopy}
-          onSearch={onSearch}
-          isLoading={isLoading}
-          onPlayPreview={onPlayPreview}
-          activePreviewSetId={activePreviewSetId}
-          isPreviewPlaying={isPreviewPlaying}
-        />
-      ))}
+      {beatmaps.map((beatmap) => <ResultCard key={beatmap.beatmap_id} beatmap={beatmap} {...props} />)}
     </div>
   )
 }
@@ -54,18 +33,17 @@ export function LoadMore({ isRateLimited, onReach }: { isRateLimited: boolean, o
     return () => observer.disconnect()
   }, [])
 
-  return <div ref={ref}><LoadingResultsList count={4} isRateLimited={isRateLimited} /></div>
+  return <div ref={ref}><LoadingResults count={4} isRateLimited={isRateLimited} /></div>
 }
 
-export function LoadingResultsList({ count = 100, isRateLimited }: { count?: number, isRateLimited: boolean }) {
+export function LoadingResults({ count = 100, isRateLimited }: { count?: number, isRateLimited: boolean }) {
   return (
     <>
       {isRateLimited ? <p className={styles['rate-limited']} role="status">slow down a little! loading more in a moment</p> : null}
-      <div className={`${styles['result-list']} ${styles['loading-result-list']}`} role="status" aria-label="Loading recommendations">
+      <div className={`${styles['result-list']} ${styles['loading-list']}`} role="status" aria-label="Loading recommendations">
         {Array.from({ length: count }, (_, index) => (
-          <div className={`${cardStyles['beatmap-card']} ${cardStyles['beatmap-card-result']} ${cardStyles['beatmap-row']}`} key={index} style={{ '--i': index } as CSSProperties} aria-hidden="true">
-            <div className={`${cardStyles['cover-preview']} ${styles['loading-result-cover']}`} />
-            <LoadingCardContent />
+          <div className={`${cardStyles['beatmap-card']} ${cardStyles['result-card']}`} key={index} style={{ '--i': index } as CSSProperties} aria-hidden="true">
+            <LoadingCardBody />
           </div>
         ))}
       </div>
@@ -73,42 +51,53 @@ export function LoadingResultsList({ count = 100, isRateLimited }: { count?: num
   )
 }
 
-export function LoadingCardContent() {
+export function LoadingSource() {
   return (
-    <div className={`${cardStyles['beatmap-card-content']} ${cardStyles['map-content']}`}>
-      <div className={cardStyles['map-main']}>
-        <div className={cardStyles['result-summary']}>
-          <div className={`${cardStyles['result-copy']} ${styles['loading-result-copy']}`}>
-            <span className={`${styles['loading-result-line']} ${styles['loading-result-title']}`} />
-            <span className={`${styles['loading-result-line']} ${styles['loading-result-artist']}`} />
-            <span className={`${styles['loading-result-line']} ${styles['loading-result-version']}`} />
-          </div>
-          <div className={`${cardStyles['result-meta']} ${styles['loading-result-meta']}`}>
-            <span className={`${styles['loading-result-line']} ${styles['loading-result-creator']}`} />
-            <span className={`${styles['loading-result-line']} ${styles['loading-result-status']}`} />
-          </div>
+    <div className={`${cardStyles['beatmap-card']} ${cardStyles['source-card']} ${styles['loading-source']}`} aria-hidden="true">
+      <LoadingCardBody />
+    </div>
+  )
+}
+
+function LoadingCardBody() {
+  return (
+    <>
+      <div className={`${cardStyles['cover']} ${styles['loading-cover']}`} />
+      <div className={cardStyles['card-content']}>
+        <div className={`${cardStyles['map-copy']} ${styles['loading-copy']}`}>
+          <LoadingLine width="min(72%, 300px)" height={10} />
+          <LoadingLine width="min(48%, 190px)" />
+          <LoadingLine width="min(34%, 130px)" soft />
         </div>
-      </div>
-      <div className={cardStyles['stat-strip']}>
-        <div className={`${cardStyles['stat-row']} ${cardStyles['stat-row-main']}`}>
-          {Array.from({ length: 3 }, (_, stat) => (
-            <div key={stat} className={cardStyles['stat-item']}>
-              <span className={`${styles['loading-result-stat']} ${styles['loading-result-stat-icon']}`} />
-              <span className={`${styles['loading-result-stat']} ${styles['loading-result-stat-main']}`} />
-            </div>
-          ))}
+        <div className={`${cardStyles['map-meta']} ${styles['loading-meta']}`}>
+          <LoadingLine width="88px" />
+          <LoadingLine width="60px" soft />
         </div>
-        <div className={cardStyles['stat-side']}>
-          <div className={`${cardStyles['stat-row']} ${cardStyles['stat-row-sub']}`}>
-            {Array.from({ length: 4 }, (_, stat) => (
+        <div className={cardStyles['stat-strip']}>
+          <div className={`${cardStyles['stat-row']} ${cardStyles['stat-row-main']}`}>
+            {Array.from({ length: 3 }, (_, stat) => (
               <div key={stat} className={cardStyles['stat-item']}>
-                <span className={`${styles['loading-result-stat']} ${styles['loading-result-stat-label']}`} />
-                <span className={`${styles['loading-result-stat']} ${styles['loading-result-stat-sub']}`} />
+                <LoadingLine width="12px" height={12} soft />
+                <LoadingLine width="5ch" height={12} />
               </div>
             ))}
           </div>
+          <div className={cardStyles['stat-side']}>
+            <div className={`${cardStyles['stat-row']} ${cardStyles['stat-row-sub']}`}>
+              {Array.from({ length: 4 }, (_, stat) => (
+                <div key={stat} className={cardStyles['stat-item']}>
+                  <LoadingLine width="2ch" soft />
+                  <LoadingLine width="3ch" height={10} />
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
-    </div>
+    </>
   )
+}
+
+function LoadingLine({ width, height = 8, soft = false }: { width: string, height?: number, soft?: boolean }) {
+  return <span className={styles['loading-line']} data-soft={soft || undefined} style={{ width, height }} />
 }

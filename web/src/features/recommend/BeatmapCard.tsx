@@ -1,10 +1,10 @@
+import { Tabs } from '@base-ui/react/tabs'
 import { ArrowSquareOut, Check, Clock, Copy, Metronome, Pause, Play, MagnifyingGlass, Star } from '@phosphor-icons/react'
 import { useState } from 'react'
-import type { FocusEvent, KeyboardEvent, MouseEvent, ReactNode } from 'react'
-import { displayArtist, displayTitle, formatCount, formatDifficultyStat, formatFixedNumber, formatLength, formatMatch, formatNumber, statusLabel } from '../../shared/format'
-import { Stat } from '../../shared/ui/Stat'
+import type { ReactNode } from 'react'
+import { difficultyStats, displayTitle, formatCount, formatFixedNumber, formatLength, formatMatch, statusLabel } from '../../shared/format'
 import type { BeatmapMetadata, ModCombo } from '../../shared/types'
-import { beatmapUrl, wideCoverUrl, coverUrl, userUrl } from '../../shared/urls'
+import { coverUrl, userUrl, wideCoverUrl } from '../../shared/urls'
 import { DunesDither } from './Dither'
 import { moddedStats } from './modStats'
 import styles from './BeatmapCard.module.css'
@@ -12,135 +12,116 @@ import styles from './BeatmapCard.module.css'
 type CardProps = {
   beatmap: BeatmapMetadata
   mods: ModCombo
-  onCopy: (beatmapId: number) => Promise<void>
-  onPlayPreview: (beatmap: BeatmapMetadata) => Promise<void>
-  activePreviewSetId: number | null
-  isPreviewPlaying: boolean
+  playingSetId: number | null
+  onPlayPreview: (beatmap: BeatmapMetadata) => void
 }
 
-type ResultBeatmapCardProps = CardProps & {
+type ResultCardProps = CardProps & {
   showMatch: boolean
-  onSearch: (beatmap: BeatmapMetadata) => Promise<void>
-  isLoading: boolean
+  onSearch: (beatmap: BeatmapMetadata) => void
 }
 
-function useCardLink(beatmap: BeatmapMetadata) {
-  const [copied, setCopied] = useState(false)
-  const openBeatmap = () => window.open(beatmapUrl(beatmap), '_blank', 'noreferrer')
+export function ResultCard({ showMatch, onSearch, ...props }: ResultCardProps) {
+  const { beatmap, mods } = props
+  const highlight = !showMatch && 'difficulties' in beatmap
+    ? <SsPp pp={beatmap.difficulties[mods]?.pp ?? null} />
+    : 'score' in beatmap
+      ? `${formatMatch(beatmap.score)} match`
+      : beatmap.play_count !== null ? `${formatCount(beatmap.play_count)} plays` : null
 
-  return {
-    copied,
-    setCopied,
-    linkProps: {
-      role: 'link',
-      tabIndex: 0,
-      onClick: openBeatmap,
-      onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-        if ((event.target as HTMLElement).closest('a, button')) {
-          return
-        }
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault()
-          openBeatmap()
-        }
-      },
-      onMouseLeave: () => setCopied(false),
-      onBlur: (event: FocusEvent<HTMLElement>) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) {
-          setCopied(false)
-        }
-      },
-    },
+  return (
+    <article className={`${styles['beatmap-card']} ${styles['result-card']}`}>
+      <CardBody {...props} cover={coverUrl} lazy highlight={highlight} onSearch={onSearch} />
+    </article>
+  )
+}
+
+export function SourceCard(props: CardProps) {
+  const { beatmap, mods } = props
+  const pp = 'difficulties' in beatmap ? beatmap.difficulties[mods]?.pp ?? null : null
+
+  return (
+    <article className={`${styles['beatmap-card']} ${styles['source-card']}`}>
+      <CardBody {...props} cover={wideCoverUrl} highlight={pp === null ? null : <SsPp pp={pp} />} />
+    </article>
+  )
+}
+
+type SourcePagerProps = Omit<CardProps, 'beatmap'> & {
+  beatmaps: BeatmapMetadata[]
+  selected: BeatmapMetadata
+  onSelect: (beatmapId: number) => void
+}
+
+export function SourcePager({ beatmaps, selected, onSelect, ...props }: SourcePagerProps) {
+  const card = <SourceCard key={selected.beatmap_id} beatmap={selected} {...props} />
+
+  if (beatmaps.length < 2) {
+    return card
   }
-}
-
-export function SourceBeatmapCard({ beatmap, mods, onCopy, onPlayPreview, activePreviewSetId, isPreviewPlaying }: CardProps) {
-  const { copied, setCopied, linkProps } = useCardLink(beatmap)
 
   return (
-    <article
-      className={`${styles['beatmap-card']} ${styles['source-card']} ${styles['clickable-card']}`}
-      data-card-variant="source"
-      {...linkProps}
-    >
-      <BeatmapCover
-        className={styles['cover-preview']}
-        src={beatmap.beatmapset_id === null ? null : wideCoverUrl(beatmap.beatmapset_id)}
-        beatmap={beatmap}
-        isActive={isPreviewPlaying && activePreviewSetId === beatmap.beatmapset_id}
-        onPlayPreview={onPlayPreview}
-      />
-
-      <BeatmapCardContent
-        beatmap={beatmap}
-        mods={mods}
-        highlight={'difficulties' in beatmap && beatmap.difficulties[mods]?.pp != null ? <SsPp pp={beatmap.difficulties[mods]?.pp ?? null} /> : null}
-        actions={<CardActions beatmap={beatmap} onCopy={onCopy} copied={copied} onCopiedChange={setCopied} />}
-      />
-    </article>
+    <Tabs.Root className={styles['source-pager']} value={selected.beatmap_id} onValueChange={onSelect}>
+      <Tabs.Panel className={styles['source-panel']} value={selected.beatmap_id}>{card}</Tabs.Panel>
+      <Tabs.List className={styles['source-tabs']} activateOnFocus aria-label="Source beatmaps">
+        {beatmaps.map((source, index) => (
+          <Tabs.Tab
+            className={styles['source-tab']}
+            key={source.beatmap_id}
+            value={source.beatmap_id}
+            aria-label={`Source ${index + 1} of ${beatmaps.length}: ${displayTitle(source)}`}
+            title={displayTitle(source)}
+          />
+        ))}
+      </Tabs.List>
+    </Tabs.Root>
   )
 }
 
-export function ResultBeatmapCard({ beatmap, mods, showMatch, onCopy, onSearch, isLoading, onPlayPreview, activePreviewSetId, isPreviewPlaying }: ResultBeatmapCardProps) {
-  const { copied, setCopied, linkProps } = useCardLink(beatmap)
-
-  return (
-    <article className={`${styles['beatmap-card']} ${styles['beatmap-card-result']} ${styles['beatmap-row']} ${styles['clickable-card']}`} {...linkProps}>
-      <BeatmapCover
-        className={styles['cover-preview']}
-        src={beatmap.beatmapset_id === null ? null : coverUrl(beatmap.beatmapset_id)}
-        lazy
-        beatmap={beatmap}
-        isActive={isPreviewPlaying && activePreviewSetId === beatmap.beatmapset_id}
-        onPlayPreview={onPlayPreview}
-      />
-
-      <BeatmapCardContent
-        beatmap={beatmap}
-        mods={mods}
-        highlight={!showMatch && 'difficulties' in beatmap
-          ? <SsPp pp={beatmap.difficulties[mods]?.pp ?? null} />
-          : 'score' in beatmap
-            ? `${formatMatch(beatmap.score)} match`
-            : beatmap.play_count != null ? `${formatCount(beatmap.play_count)} plays` : null}
-        actions={<CardActions beatmap={beatmap} onCopy={onCopy} onSearch={onSearch} isLoading={isLoading} copied={copied} onCopiedChange={setCopied} />}
-      />
-    </article>
-  )
-}
-
-type BeatmapCardContentProps = {
-  beatmap: BeatmapMetadata
-  mods: ModCombo
+type CardBodyProps = CardProps & {
+  cover: (beatmapsetId: number) => string
+  lazy?: boolean
   highlight: ReactNode
-  actions: ReactNode
+  onSearch?: (beatmap: BeatmapMetadata) => void
 }
 
-function BeatmapCardContent({ beatmap, mods, highlight, actions }: BeatmapCardContentProps) {
+function CardBody({ beatmap, mods, cover, lazy = false, highlight, playingSetId, onPlayPreview, onSearch }: CardBodyProps) {
+  const { beatmapset_id: setId, user_id: userId } = beatmap
+  const creator = beatmap.creator ?? userId ?? 'unknown'
+  const year = beatmap.ranked_date?.slice(0, 4)
+
   return (
-    <div className={`${styles['beatmap-card-content']} ${styles['map-content']}`}>
-      <div className={styles['map-main']}>
-        <div className={styles['result-summary']}>
-          <div className={styles['result-copy']}>
-            <div className={styles['map-title']}>{displayTitle(beatmap)}</div>
-            <div className={styles['artist-line']}>by {displayArtist(beatmap)}</div>
-            <div className={styles['version-line']}>{beatmap.version ?? 'Unknown difficulty'}</div>
-          </div>
-          <div className={styles['result-meta']}>
-            <CreatorLink beatmap={beatmap} />
-            <div className={styles['result-meta-slot']}>
-              <div className={styles['result-meta-details']}>
-                {highlight === null ? null : <span className={styles['match-score']}>{highlight}</span>}
-                <StatusLabel beatmap={beatmap} />
-              </div>
-              <div className={styles['result-meta-actions']}>{actions}</div>
+    <>
+      <a className={styles['card-link']} href={beatmap.url} target="_blank" rel="noreferrer" aria-label={displayTitle(beatmap)} />
+      <Cover
+        src={setId === null ? null : cover(setId)}
+        lazy={lazy}
+        seed={beatmap.beatmap_id}
+        isPlaying={setId !== null && playingSetId === setId}
+        onPlay={() => onPlayPreview(beatmap)}
+      />
+      <div className={styles['card-content']}>
+        <div className={styles['map-copy']}>
+          <div className={styles['map-title']}>{displayTitle(beatmap)}</div>
+          <div className={styles['artist-line']}>by {beatmap.artist ?? 'Unknown artist'}</div>
+          <div className={styles['version-line']}>{beatmap.version ?? 'Unknown difficulty'}</div>
+        </div>
+        <div className={styles['map-meta']}>
+          <span className={styles['creator-credit']}>
+            mapped by{' '}
+            {userId ? <a className={styles['mapper-link']} href={userUrl(userId)} target="_blank" rel="noreferrer">{creator}</a> : creator}
+          </span>
+          <div className={styles['meta-slot']}>
+            <div className={styles['meta-details']}>
+              {highlight === null ? null : <span className={styles['match-score']}>{highlight}</span>}
+              <span className={styles['status-label']}>{statusLabel(beatmap.status)}{year ? ` ${year}` : ''}</span>
             </div>
+            <CardActions beatmap={beatmap} onSearch={onSearch} />
           </div>
         </div>
+        <Stats beatmap={beatmap} mods={mods} />
       </div>
-
-      <BeatmapStats beatmap={beatmap} mods={mods} />
-    </div>
+    </>
   )
 }
 
@@ -148,33 +129,29 @@ function SsPp({ pp }: { pp: number | null }) {
   return <>{formatFixedNumber(pp, 0)}pp <span className={styles['pp-grade']}>for SS</span></>
 }
 
-type BeatmapCoverProps = {
-  className: string
+type CoverProps = {
   src: string | null
-  lazy?: boolean
-  beatmap: BeatmapMetadata
-  isActive: boolean
-  onPlayPreview: (beatmap: BeatmapMetadata) => Promise<void>
+  lazy: boolean
+  seed: number
+  isPlaying: boolean
+  onPlay: () => void
 }
 
-function BeatmapCover({ className, src, lazy = false, beatmap, isActive, onPlayPreview }: BeatmapCoverProps) {
+function Cover({ src, lazy, seed, isPlaying, onPlay }: CoverProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
-  const label = src === null ? 'No preview available' : isActive ? 'Pause preview' : 'Play preview'
+  const label = src === null ? 'No preview available' : isPlaying ? 'Pause preview' : 'Play preview'
 
   return (
     <button
-      className={className}
-      data-audio-active={isActive || undefined}
+      className={styles['cover']}
+      data-playing={isPlaying || undefined}
       type="button"
       disabled={src === null}
-      onClick={(event) => {
-        event.stopPropagation()
-        void onPlayPreview(beatmap)
-      }}
+      onClick={onPlay}
       aria-label={label}
       title={label}
     >
-      {src === null || src === failedSrc ? <DunesDither seed={beatmap.beatmap_id} /> : (
+      {src === null || src === failedSrc ? <DunesDither seed={seed} /> : (
         <img
           key={src}
           src={src}
@@ -185,57 +162,30 @@ function BeatmapCover({ className, src, lazy = false, beatmap, isActive, onPlayP
           onError={() => setFailedSrc(src)}
         />
       )}
-      {src !== null ? (
-        <span className={styles['cover-play-overlay']} aria-hidden="true">
-          <span className={styles['cover-play-button']}>{isActive ? <Pause weight="fill" /> : <Play weight="fill" />}</span>
-        </span>
-      ) : null}
+      {src === null ? null : (
+        <span className={styles['play-icon']} aria-hidden="true">{isPlaying ? <Pause weight="fill" /> : <Play weight="fill" />}</span>
+      )}
     </button>
-  )
-}
-
-function BeatmapStats({ beatmap, mods }: { beatmap: BeatmapMetadata; mods: ModCombo }) {
-  const stats = moddedStats(beatmap, mods)
-
-  return (
-    <div className={styles['stat-strip']}>
-      <div className={`${styles['stat-row']} ${styles['stat-row-main']}`}>
-        <Stat className={styles['stat-item']} label={<Star aria-label="Star" />} value={formatFixedNumber(stats.stars, 2)} featured />
-        <Stat className={styles['stat-item']} label={<Clock aria-label="Length" />} value={formatLength(stats.length)} featured />
-        <Stat className={styles['stat-item']} label={<Metronome aria-label="BPM" />} value={formatNumber(stats.bpm, 0)} featured />
-      </div>
-      <div className={styles['stat-side']}>
-        <div className={`${styles['stat-row']} ${styles['stat-row-sub']}`}>
-          {(beatmap.mode === 'std' || beatmap.mode === 'catch') && <Stat className={styles['stat-item']} label="AR" value={formatDifficultyStat(stats.ar)} />}
-          {beatmap.mode !== 'taiko' && <Stat className={styles['stat-item']} label={beatmap.mode === 'mania' ? 'KY' : 'CS'} value={formatDifficultyStat(stats.cs)} />}
-          <Stat className={styles['stat-item']} label="OD" value={formatDifficultyStat(stats.accuracy)} />
-          <Stat className={styles['stat-item']} label="HP" value={formatDifficultyStat(stats.drain)} />
-        </div>
-      </div>
-    </div>
   )
 }
 
 type CardActionsProps = {
   beatmap: BeatmapMetadata
-  onCopy: (beatmapId: number) => Promise<void>
-  onSearch?: (beatmap: BeatmapMetadata) => Promise<void>
-  isLoading?: boolean
-  copied: boolean
-  onCopiedChange: (copied: boolean) => void
+  onSearch?: (beatmap: BeatmapMetadata) => void
 }
 
-function CardActions({ beatmap, onCopy, onSearch, isLoading = false, copied, onCopiedChange }: CardActionsProps) {
+function CardActions({ beatmap, onSearch }: CardActionsProps) {
+  const [copied, setCopied] = useState(false)
+
+  async function copyId() {
+    await navigator.clipboard.writeText(String(beatmap.beatmap_id))
+    setCopied(true)
+  }
+
   return (
-    <div className={styles['row-actions']} onClick={(event) => event.stopPropagation()}>
+    <div className={styles['card-actions']} onMouseLeave={() => setCopied(false)} onBlur={() => setCopied(false)}>
       {onSearch ? (
-        <button
-          type="button"
-          disabled={isLoading}
-          onClick={(event) => handleActionClick(event, () => onSearch(beatmap))}
-          aria-label="Search similar"
-          title="Search similar"
-        >
+        <button type="button" onClick={() => onSearch(beatmap)} aria-label="Search similar" title="Search similar">
           <MagnifyingGlass />
         </button>
       ) : null}
@@ -243,51 +193,44 @@ function CardActions({ beatmap, onCopy, onSearch, isLoading = false, copied, onC
         type="button"
         className={styles['copy-action']}
         data-copied={copied || undefined}
-        onClick={(event) =>
-          handleActionClick(event, () => {
-            onCopiedChange(true)
-            return onCopy(beatmap.beatmap_id)
-          })
-        }
+        onClick={() => { void copyId() }}
         aria-label={copied ? 'Beatmap ID copied' : 'Copy beatmap ID'}
         title={copied ? 'Copied' : 'Copy ID'}
       >
-        <Copy className={styles['copy-action-icon']} />
-        <Check className={styles['copy-check-icon']} />
+        <Copy />
+        <Check />
       </button>
-      <button className={styles['open-action']} type="button" onClick={(event) => handleActionClick(event, () => window.location.assign(`osu://b/${beatmap.beatmap_id}`))} aria-label="Open beatmap in osu!" title="Open in osu!">
+      <button className={styles['open-action']} type="button" onClick={() => window.location.assign(`osu://b/${beatmap.beatmap_id}`)} aria-label="Open beatmap in osu!" title="Open in osu!">
         <ArrowSquareOut />
       </button>
     </div>
   )
 }
 
-function handleActionClick(event: MouseEvent<HTMLButtonElement>, action: () => void | Promise<void>) {
-  event.stopPropagation()
-  action()
-}
-
-function CreatorLink({ beatmap }: { beatmap: BeatmapMetadata }) {
-  const creator = beatmap.creator ?? beatmap.user_id ?? 'unknown'
+function Stats({ beatmap, mods }: { beatmap: BeatmapMetadata, mods: ModCombo }) {
+  const { stars, length, bpm, ar, cs, accuracy: od, drain: hp } = moddedStats(beatmap, mods)
 
   return (
-    <span className={styles['creator-credit']}>
-      mapped by{' '}
-      {beatmap.user_id ? (
-        <a className={styles['mapper-link']} href={userUrl(beatmap.user_id)} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>
-          {creator}
-        </a>
-      ) : creator}
-    </span>
+    <div className={styles['stat-strip']}>
+      <div className={`${styles['stat-row']} ${styles['stat-row-main']}`}>
+        <Stat label={<Star aria-label="Star" />} value={formatFixedNumber(stars, 2)} />
+        <Stat label={<Clock aria-label="Length" />} value={formatLength(length)} />
+        <Stat label={<Metronome aria-label="BPM" />} value={formatFixedNumber(bpm, 0)} />
+      </div>
+      <div className={styles['stat-side']}>
+        <div className={`${styles['stat-row']} ${styles['stat-row-sub']}`}>
+          {difficultyStats(beatmap.mode, { ar, cs, od, hp }).map(({ label, value }) => <Stat key={label} label={label} value={value} />)}
+        </div>
+      </div>
+    </div>
   )
 }
 
-function StatusLabel({ beatmap }: { beatmap: BeatmapMetadata }) {
-  const year = beatmap.ranked_date?.slice(0, 4)
-
+function Stat({ label, value }: { label: ReactNode, value: string }) {
   return (
-    <span className={styles['status-label']}>
-      {statusLabel(beatmap.status)}{year ? ` ${year}` : ''}
-    </span>
+    <div className={styles['stat-item']}>
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
   )
 }

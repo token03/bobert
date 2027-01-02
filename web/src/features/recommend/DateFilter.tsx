@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { Select } from '@base-ui/react/select'
 import { InlineFilter } from './InlineFilter'
 import type { RecommendSearch } from './filters'
@@ -44,7 +43,6 @@ function formatRange(min: string, max: string) {
 }
 
 export function DateFilter({ minDate, maxDate, onValueCommit }: DateFilterProps) {
-  const [open, setOpen] = useState(false)
   const min = minDate ?? earliest
   const max = maxDate ?? latest
 
@@ -60,8 +58,6 @@ export function DateFilter({ minDate, maxDate, onValueCommit }: DateFilterProps)
       label="Date"
       name="date"
       value={minDate || maxDate ? formatRange(min, max) : null}
-      open={open}
-      onOpenChange={setOpen}
       onClear={() => commit(earliest, latest)}
     >
       <span className={styles['date-range']}>

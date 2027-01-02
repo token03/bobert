@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { CaretDown } from '@phosphor-icons/react'
 import { displayTitle, formatFixedNumber } from '../../shared/format'
-import type { BeatmapMetadata } from '../../shared/types'
+import type { BeatmapMetadata, ModCombo } from '../../shared/types'
 import { coverUrl } from '../../shared/urls'
 import { DiagonalDither, DunesDither } from './Dither'
 import styles from './PlayGroupTabs.module.css'
 
 export type PlayGroup = {
   label: string
-  mods: string
+  mods: ModCombo | undefined
   beatmaps: BeatmapMetadata[]
 }
 

@@ -1,15 +1,9 @@
-import type { BeatmapMetadata } from './types'
-
-export function beatmapUrl(beatmap: BeatmapMetadata): string {
-  return beatmap.url ?? `https://osu.ppy.sh/beatmaps/${beatmap.beatmap_id}`
-}
-
 export function previewUrl(beatmapsetId: number): string {
   return `https://b.ppy.sh/preview/${beatmapsetId}.mp3`
 }
 
-export function coverUrl(beatmapsetId: number, twoX = false): string {
-  return `https://assets.ppy.sh/beatmaps/${beatmapsetId}/covers/list${twoX ? '@2x' : ''}.jpg`
+export function coverUrl(beatmapsetId: number): string {
+  return `https://assets.ppy.sh/beatmaps/${beatmapsetId}/covers/list.jpg`
 }
 
 export function wideCoverUrl(beatmapsetId: number): string {

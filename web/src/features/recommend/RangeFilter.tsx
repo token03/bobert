@@ -1,12 +1,11 @@
 import { useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import type { KeyboardEvent, PointerEvent } from 'react'
 import { Slider } from '@base-ui/react/slider'
 import type { Histogram } from '../../shared/types'
 import { SlopeDither } from './Dither'
 import { InlineFilter } from './InlineFilter'
-import { formatRange, roundTo } from './rangeFilters'
-import type { Range, RangeFilterConfig } from './rangeFilters'
-import { useChunkDrag } from './useChunkDrag'
+import { formatRange, roundTo } from './filters'
+import type { Range, RangeFilterConfig } from './filters'
 import styles from './RecommendForm.module.css'
 
 type RangeFilterProps = {
@@ -17,11 +16,50 @@ type RangeFilterProps = {
   onValueCommit: (min: number | undefined, max: number | undefined) => void
 }
 
+type Drag = {
+  start: number
+  end: number
+}
+
+function chunkAt({ currentTarget, clientX }: PointerEvent<HTMLElement>) {
+  const following = [...currentTarget.children].findIndex((chunk) => clientX < chunk.getBoundingClientRect().right)
+  return following === -1 ? currentTarget.children.length - 1 : following
+}
+
+function useChunkDrag(chunks: readonly Range[], onSelect: (range: Range) => void) {
+  const [drag, setDrag] = useState<Drag | null>(null)
+  const dragged: Range | null = drag && [chunks[Math.min(drag.start, drag.end)][0], chunks[Math.max(drag.start, drag.end)][1]]
+
+  const handlers = {
+    onPointerDown(event: PointerEvent<HTMLElement>) {
+      if (event.button === 0) {
+        event.currentTarget.setPointerCapture(event.pointerId)
+        setDrag({ start: chunkAt(event), end: chunkAt(event) })
+      }
+    },
+    onPointerMove(event: PointerEvent<HTMLElement>) {
+      if (drag) {
+        setDrag({ ...drag, end: chunkAt(event) })
+      }
+    },
+    onPointerUp() {
+      if (dragged) {
+        onSelect(dragged)
+        setDrag(null)
+      }
+    },
+    onPointerCancel() {
+      setDrag(null)
+    },
+  }
+
+  return { dragged, handlers }
+}
+
 const keyCounts = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 const keyChunks = keyCounts.map((keys) => [keys, keys] as const)
 
 export function KeyFilter({ min, max, onValueCommit }: Pick<RangeFilterProps, 'min' | 'max' | 'onValueCommit'>) {
-  const [open, setOpen] = useState(false)
   const value: Range | null = min === undefined || max === undefined ? null : [min, max]
   const { dragged, handlers } = useChunkDrag(keyChunks, select)
   const selected = dragged ?? value
@@ -39,8 +77,6 @@ export function KeyFilter({ min, max, onValueCommit }: Pick<RangeFilterProps, 'm
       label="Key count"
       name="keys"
       value={!value ? null : min === max ? [`${min}K`] : [String(min), `${max}K`]}
-      open={open}
-      onOpenChange={setOpen}
       onClear={() => onValueCommit(undefined, undefined)}
     >
       <span className={styles['key-strip']} role="group" aria-label="Key count" {...handlers}>
@@ -67,15 +103,11 @@ export function KeyFilter({ min, max, onValueCommit }: Pick<RangeFilterProps, 'm
 }
 
 export function RangeFilter({ config, histogram, min, max, onValueCommit }: RangeFilterProps) {
-  const [open, setOpen] = useState(false)
-
   return (
     <InlineFilter
       label={config.label}
-      name={config.name}
+      name={config.key}
       value={formatRange(min, max, config)}
-      open={open}
-      onOpenChange={setOpen}
       onClear={() => onValueCommit(undefined, undefined)}
     >
       <RangeControls config={config} histogram={histogram} min={min} max={max} onValueCommit={onValueCommit} />
@@ -108,7 +140,7 @@ function countBetween([low, high]: Range, { min, width, counts }: Histogram) {
   }, 0)
 }
 
-export function RangeControls({ config, histogram, min, max, onValueCommit }: RangeFilterProps) {
+function RangeControls({ config, histogram, min, max, onValueCommit }: RangeFilterProps) {
   const { stops } = config
   const floor = stops[0]
   const ceiling = stops[stops.length - 1]

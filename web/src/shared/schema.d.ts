@@ -4,23 +4,6 @@
  */
 
 export interface paths {
-    "/api/modes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Available Modes */
-        get: operations["available_modes_api_modes_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/health": {
         parameters: {
             query?: never;
@@ -175,74 +158,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/players/{username}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Player Profile */
-        get: operations["player_profile_api_players__username__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/users/{user_id}/top": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Top Plays */
-        get: operations["top_plays_api_users__user_id__top_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/users/{user_id}/favourites": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** User Favourites */
-        get: operations["user_favourites_api_users__user_id__favourites_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/beatmaps/groups": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Group Beatmaps */
-        post: operations["group_beatmaps_api_beatmaps_groups_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -269,7 +184,7 @@ export interface components {
             /** Version */
             version: string | null;
             /** Status */
-            status: string | number | null;
+            status: string | null;
             /** Stars */
             stars: number | null;
             /** Ar */
@@ -286,61 +201,15 @@ export interface components {
             total_length: number | null;
             /** Play Count */
             play_count: number | null;
-            /** Favourite Count */
-            favourite_count: number | null;
-            /** Last Updated */
-            last_updated: string | null;
             /** Ranked Date */
             ranked_date: string | null;
-            /** Submitted Date */
-            submitted_date: string | null;
-            /** Release Date */
-            release_date: string | null;
             /** Url */
             url: string;
         };
         /** DefaultRecommendResponse */
         DefaultRecommendResponse: {
-            /** Count */
-            count: number;
             /** Results */
             results: components["schemas"]["RecommendedBeatmap"][];
-        };
-        /** FavouriteBeatmap */
-        FavouriteBeatmap: {
-            /** Beatmap Id */
-            beatmap_id: number;
-            /** Stars */
-            stars?: number | null;
-        };
-        /** FavouriteBeatmapset */
-        FavouriteBeatmapset: {
-            /** Beatmapset Id */
-            beatmapset_id: number;
-            /** Beatmaps */
-            beatmaps: components["schemas"]["FavouriteBeatmap"][];
-        };
-        /** FavouritesResponse */
-        FavouritesResponse: {
-            /** Beatmapsets */
-            beatmapsets: components["schemas"]["FavouriteBeatmapset"][];
-        };
-        /** GroupPlay */
-        GroupPlay: {
-            /** Beatmap Id */
-            beatmap_id: number;
-            /** Mods */
-            mods: string[];
-        };
-        /** GroupRequest */
-        GroupRequest: {
-            /**
-             * Mode
-             * @enum {string}
-             */
-            mode: "std" | "taiko" | "catch" | "mania";
-            /** Plays */
-            plays: components["schemas"]["GroupPlay"][];
         };
         /** GroupResponse */
         GroupResponse: {
@@ -374,23 +243,6 @@ export interface components {
             /** Pp */
             pp: number | null;
         };
-        /** Play */
-        Play: {
-            /** Beatmap Id */
-            beatmap_id: number;
-            /** Pp */
-            pp: number | null;
-            /** Accuracy */
-            accuracy: number;
-            /** Rank */
-            rank: string;
-            /** Stars */
-            stars?: number | null;
-            /** Mods */
-            mods: string[];
-            /** Ended At */
-            ended_at: string;
-        };
         /** PlayGroup */
         PlayGroup: {
             /** Label */
@@ -399,25 +251,6 @@ export interface components {
             mods: string;
             /** Beatmap Ids */
             beatmap_ids: number[];
-        };
-        /** PlayerProfile */
-        PlayerProfile: {
-            /** User Id */
-            user_id: number;
-            /** Username */
-            username: string;
-            /** Avatar Url */
-            avatar_url: string | null;
-            /**
-             * Mode
-             * @enum {string}
-             */
-            mode: "std" | "taiko" | "catch" | "mania";
-        };
-        /** PlaysResponse */
-        PlaysResponse: {
-            /** Plays */
-            plays: components["schemas"]["Play"][];
         };
         /** RecommendFilters */
         RecommendFilters: {
@@ -450,7 +283,7 @@ export interface components {
             /** Max Length */
             max_length?: number | null;
             /** Status */
-            status?: string[];
+            status?: ("ranked" | "approved" | "qualified" | "loved" | "unranked" | "graveyard" | "wip" | "pending")[];
             /** Min Date */
             min_date?: string | null;
             /** Max Date */
@@ -494,8 +327,6 @@ export interface components {
         RecommendResponse: {
             /** Sources */
             sources: components["schemas"]["RecommendSource"][];
-            /** Count */
-            count: number;
             /** Results */
             results: components["schemas"]["ScoredBeatmap"][];
         };
@@ -503,11 +334,6 @@ export interface components {
         RecommendSource: {
             /** Beatmap Id */
             beatmap_id: number;
-            /**
-             * Cache
-             * @enum {string}
-             */
-            cache: "hit" | "miss";
             metadata: components["schemas"]["RecommendedBeatmap"];
         };
         /** RecommendedBeatmap */
@@ -532,7 +358,7 @@ export interface components {
             /** Version */
             version: string | null;
             /** Status */
-            status: string | number | null;
+            status: string | null;
             /** Stars */
             stars: number | null;
             /** Ar */
@@ -549,16 +375,8 @@ export interface components {
             total_length: number | null;
             /** Play Count */
             play_count: number | null;
-            /** Favourite Count */
-            favourite_count: number | null;
-            /** Last Updated */
-            last_updated: string | null;
             /** Ranked Date */
             ranked_date: string | null;
-            /** Submitted Date */
-            submitted_date: string | null;
-            /** Release Date */
-            release_date: string | null;
             /** Url */
             url: string;
             /** Difficulties */
@@ -588,7 +406,7 @@ export interface components {
             /** Version */
             version: string | null;
             /** Status */
-            status: string | number | null;
+            status: string | null;
             /** Stars */
             stars: number | null;
             /** Ar */
@@ -605,16 +423,8 @@ export interface components {
             total_length: number | null;
             /** Play Count */
             play_count: number | null;
-            /** Favourite Count */
-            favourite_count: number | null;
-            /** Last Updated */
-            last_updated: string | null;
             /** Ranked Date */
             ranked_date: string | null;
-            /** Submitted Date */
-            submitted_date: string | null;
-            /** Release Date */
-            release_date: string | null;
             /** Url */
             url: string;
             /** Difficulties */
@@ -653,28 +463,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    available_modes_api_modes_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
     health_health_get: {
         parameters: {
             query?: never;
@@ -948,138 +736,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecommendResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    player_profile_api_players__username__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                username: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PlayerProfile"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    top_plays_api_users__user_id__top_get: {
-        parameters: {
-            query?: {
-                mode?: "std" | "taiko" | "catch" | "mania";
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                user_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PlaysResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    user_favourites_api_users__user_id__favourites_get: {
-        parameters: {
-            query?: {
-                mode?: "std" | "taiko" | "catch" | "mania";
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                user_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FavouritesResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    group_beatmaps_api_beatmaps_groups_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GroupRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GroupResponse"];
                 };
             };
             /** @description Validation Error */

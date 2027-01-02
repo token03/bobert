@@ -1,19 +1,9 @@
 :root {
-  --accent: #ff66aa;
-  --accent-strong: #f04f98;
-  --accent-light: #ff8fc3;
   --bg: #151515;
   --border: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 102, 170, 0.22);
-  --danger: #d96f6f;
-  --danger-border: rgba(217, 111, 111, 0.46);
-  --danger-border-strong: rgba(217, 111, 111, 0.62);
   --danger-muted: rgba(217, 111, 111, 0.22);
-  --danger-ring: rgba(217, 111, 111, 0.12);
   --danger-text: rgba(226, 124, 124, 0.9);
   --input: #1b1b1b;
-  --panel: #181818;
-  --panel-solid: #121212;
   --row: #1b1b1b;
   --row-hover: #1d1d1d;
   --surface: #222222;
@@ -23,11 +13,9 @@
   --text-faint: #7c7c7c;
   --text-status-ranked: #9f967c;
   --text-status-loved: #9886b9;
-  --text-on-accent: #f5eef3;
   --match: #e88bb4;
   --preview-icon: rgba(255, 255, 255, 0.86);
   --overlay-preview: rgba(0, 0, 0, 0.46);
-  --overlay-loading: rgba(21, 21, 21, 0.6);
   --skeleton: rgba(255, 255, 255, 0.1);
   --skeleton-soft: rgba(255, 255, 255, 0.06);
   --separator: rgba(255, 255, 255, 0.09);
@@ -59,17 +47,12 @@
   --space-5xl: 24px;
   --space-page: clamp(12px, calc(31.5vw - 396px), 108px);
   --radius-sm: 8px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
   --radius-pill: 999px;
   --control-height: 40px;
-  --button-size: 42px;
   --action-size: 28px;
   --cover-size: 104px;
   --header-height: 72px;
   --header-gap: 16px;
-  --cover-size-tablet: 86px;
-  --cover-size-mobile: 92px;
   --icon-sm: 16px;
   --icon-md: 18px;
 

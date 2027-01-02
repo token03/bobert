@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { X } from '@phosphor-icons/react'
 import styles from './RecommendForm.module.css'
@@ -7,13 +7,12 @@ type InlineFilterProps = {
   label: string
   name: string
   value: readonly string[] | null
-  open: boolean
-  onOpenChange: (open: boolean) => void
   onClear: () => void
   children: ReactNode
 }
 
-export function InlineFilter({ label, name, value, open, onOpenChange, onClear, children }: InlineFilterProps) {
+export function InlineFilter({ label, name, value, onClear, children }: InlineFilterProps) {
+  const [open, setOpen] = useState(false)
   const filterRef = useRef<HTMLSpanElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const pressedOutsideRef = useRef<Node | null>(null)
@@ -30,12 +29,12 @@ export function InlineFilter({ label, name, value, open, onOpenChange, onClear, 
     }
     function closeIfPressedNodeWasReplaced() {
       if (pressedOutsideRef.current?.isConnected === false) {
-        onOpenChange(false)
+        setOpen(false)
       }
     }
     function closeOnOutsideClick() {
       if (pressedOutsideRef.current) {
-        onOpenChange(false)
+        setOpen(false)
       }
     }
     document.addEventListener('pointerdown', markPressOutside, true)
@@ -46,7 +45,7 @@ export function InlineFilter({ label, name, value, open, onOpenChange, onClear, 
       document.removeEventListener('pointerup', closeIfPressedNodeWasReplaced, true)
       document.removeEventListener('click', closeOnOutsideClick, true)
     }
-  }, [open, onOpenChange])
+  }, [open])
 
   return (
     <span
@@ -58,7 +57,7 @@ export function InlineFilter({ label, name, value, open, onOpenChange, onClear, 
       }}
       onKeyDown={(event) => {
         if (open && event.key === 'Escape' && event.currentTarget.contains(event.target as Node)) {
-          onOpenChange(false)
+          setOpen(false)
           triggerRef.current?.focus()
         }
       }}
@@ -70,9 +69,9 @@ export function InlineFilter({ label, name, value, open, onOpenChange, onClear, 
         data-active={value !== null || undefined}
         aria-expanded={open}
         aria-label={`${label}: ${value?.join('–') ?? 'Any'}`}
-        onClick={() => onOpenChange(!open)}
+        onClick={() => setOpen(!open)}
       >
-        <span className={styles['filter-name']}>{name}</span>
+        {name}
         {value !== null && !open ? (
           <span className={styles['filter-value']}>{value.map((part, index) => <span key={index}>{part}</span>)}</span>
         ) : null}
