@@ -330,7 +330,9 @@ _http_client: httpx.AsyncClient | None = None
 async def lifespan(_: FastAPI):
     global _http_client, _new_maps, _osu, _runtime
     mirrors = MirrorPool(
-        os.environ["MIRROR_CONTACT"], os.environ.get("BEATCONNECT_API_TOKEN")
+        os.environ["MIRROR_CONTACT"],
+        os.environ.get("BEATCONNECT_API_TOKEN"),
+        osu_backup=True,
     )
     misses = Misses(CACHE_DB.with_name("misses.sqlite"))
     _http_client = httpx.AsyncClient(

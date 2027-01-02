@@ -15,6 +15,7 @@ from core.osu import is_osu_file
 
 log = logging.getLogger("uvicorn.error")
 
+TIMEOUT_SECONDS = 5.0
 MAX_BACKOFF_SECONDS = 600.0
 
 
@@ -55,20 +56,21 @@ class Mirror:
 
 
 class MirrorPool:
-    def __init__(self, contact: str, beatconnect_token: str | None = None):
+    def __init__(
+        self,
+        contact: str,
+        beatconnect_token: str | None = None,
+        osu_backup: bool = False,
+    ):
         if not contact:
             raise ValueError("MIRROR_CONTACT is required so mirrors can reach you")
+        identity = {"User-Agent": f"bobert/1.0 ({contact})"}
         nekoha = Mirror(
             "nekoha",
             1.0,
             "https://mirror.nekoha.moe/api/osu/{id}",
             "https://mirror.nekoha.moe/api/beatmaps/{id}",
-        )
-        hinamizawa = Mirror(
-            "hinamizawa",
-            2.0,
-            "https://mirror.hinamizawa.ai/api/osu/{id}",
-            "https://mirror.hinamizawa.ai/api/v2/b/{id}",
+            headers=identity,
         )
         catboy = Mirror(
             "catboy",
@@ -76,22 +78,25 @@ class MirrorPool:
             "https://catboy.best/osu/{id}",
             "https://catboy.best/api/v2/b/{id}",
             "https://catboy.best/api/v2/s/{set_id}",
+            headers=identity,
         )
-        self.file_mirrors = [[nekoha, catboy], [hinamizawa]]
-        self.metadata_mirrors = [[nekoha, hinamizawa], [catboy]]
+        self.file_mirrors = [[nekoha, catboy]]
+        self.metadata_mirrors = [nekoha, catboy]
         if beatconnect_token:
             self.file_mirrors[0].append(
                 Mirror(
                     "beatconnect",
                     1.0,
                     "https://beatconnect.io/osu/{set_id}/{id}/",
-                    headers={"Token": beatconnect_token},
+                    headers={**identity, "Token": beatconnect_token},
                 )
             )
+        if osu_backup:
+            self.file_mirrors.append(
+                [Mirror("osu!", 1.0, "https://osu.ppy.sh/osu/{id}")]
+            )
         self._lock = threading.Lock()
-        self._client = httpx.Client(
-            timeout=10, headers={"User-Agent": f"bobert/1.0 ({contact})"}
-        )
+        self._client = httpx.Client(timeout=TIMEOUT_SECONDS)
 
     def close(self) -> None:
         self._client.close()
@@ -131,15 +136,14 @@ class MirrorPool:
     def metadata(self, beatmap_id: int, patience: float) -> dict[str, Any]:
         deadline = time.monotonic() + patience
         busy = None
-        for tier in self.metadata_mirrors:
-            for mirror in sorted(tier, key=lambda mirror: mirror.next_request):
-                try:
-                    beatmap = self._beatmap(mirror, beatmap_id, deadline)
-                except MirrorsBusyError as error:
-                    busy = error
-                    continue
-                if beatmap is not None:
-                    return beatmap
+        for mirror in self.metadata_mirrors:
+            try:
+                beatmap = self._beatmap(mirror, beatmap_id, deadline)
+            except MirrorsBusyError as error:
+                busy = error
+                continue
+            if beatmap is not None:
+                return beatmap
         raise busy or BeatmapUnavailableError(beatmap_id)
 
     def _beatmap(

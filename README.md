@@ -69,7 +69,7 @@ To run the demo site locally, you'll also need Docker, `bun` and `mise`. Copy [`
 ## Thanks
 
 - [parsecore](https://github.com/Apart-Studio/parsecore) for star ratings, strains and pp
-- [osu!collector](https://osucollector.com/) and [osu!stats](https://osustats.ppy.sh/) for collections, and [Beatconnect](https://beatconnect.io/), [Mino](https://catboy.best/), [Nekoha](https://mirror.nekoha.moe/) and [Hinamizawa](https://mirror.hinamizawa.ai/) for the `.osu` files
+- [osu!collector](https://osucollector.com/) and [osu!stats](https://osustats.ppy.sh/) for collections, and [Beatconnect](https://beatconnect.io/), [Mino](https://catboy.best/) and [Nekoha](https://mirror.nekoha.moe/) for the `.osu` files
 - [MusicBERT](https://arxiv.org/abs/2106.05630), [CM3P](https://github.com/OliBomby/CM3P), [ModernBERT](https://github.com/AnswerDotAI/ModernBERT) and [FT-Transformer](https://github.com/yandex-research/rtdl-revisiting-models) for the ideas
 - everyone who maps for [osu!](https://osu.ppy.sh/)
 
