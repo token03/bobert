@@ -49,7 +49,7 @@ finish() {
         fi
     fi
     docker image prune -af || status=1
-    docker builder prune -af || status=1
+    docker builder prune -af --filter until=1h || status=1
     if [ "$status" = 0 ]; then
         rm -rf -- "$stage"
         echo "Deployed ${version:-code}"
