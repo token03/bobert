@@ -1,12 +1,9 @@
 services:
   api:
+    environment:
+      OSU_IRC_USERNAME: ${OSU_IRC_USERNAME}
+      OSU_IRC_PASSWORD: ${OSU_IRC_PASSWORD}
     mem_limit: 3g
-    restart: unless-stopped
-    logging:
-      driver: local
-
-  bot:
-    mem_limit: 128m
     restart: unless-stopped
     logging:
       driver: local

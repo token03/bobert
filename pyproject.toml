@@ -13,7 +13,6 @@ dependencies = [
     "parsecore-native",
     "polars>=1.35.1",
     "pyarrow>=21.0.0",
-    "python-dotenv>=1.1.1",
     "safetensors>=0.6",
     "uvicorn[standard]>=0.35.0",
 ]
@@ -28,6 +27,7 @@ train = [
     "matplotlib>=3.10.6",
     "pandas>=2.3.3",
     "plotly>=6.3.0",
+    "python-dotenv>=1.1.1",
     "rapidfuzz>=3.14.5",
     "requests>=2.32.5",
     "scikit-learn>=1.7.2",
@@ -65,7 +65,6 @@ build-backend = "hatchling.build"
 packages = ["server", "training", "scripts", "core"]
 
 [tool.ruff.lint.per-file-ignores]
-"server/app.py" = ["E402"]
 "scripts/dataset/map_table.py" = ["BLE001", "S112"]
 "scripts/dataset/object_strains.py" = ["BLE001"]
 

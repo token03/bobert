@@ -81,7 +81,6 @@ dependencies = [
     { name = "parsecore-native", version = "0.1.0", source = { url = "https://github.com/token03/parsecore/releases/download/native-v0.1.0/parsecore_native-0.1.0-cp310-abi3-manylinux_2_28_x86_64.whl" }, marker = "platform_machine == 'x86_64'" },
     { name = "polars" },
     { name = "pyarrow" },
-    { name = "python-dotenv" },
     { name = "safetensors" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -99,6 +98,7 @@ train = [
     { name = "omegaconf" },
     { name = "pandas" },
     { name = "plotly" },
+    { name = "python-dotenv" },
     { name = "rapidfuzz" },
     { name = "requests" },
     { name = "scikit-learn" },
@@ -121,7 +121,6 @@ requires-dist = [
     { name = "parsecore-native", marker = "platform_machine == 'x86_64'", url = "https://github.com/token03/parsecore/releases/download/native-v0.1.0/parsecore_native-0.1.0-cp310-abi3-manylinux_2_28_x86_64.whl" },
     { name = "polars", specifier = ">=1.35.1" },
     { name = "pyarrow", specifier = ">=21.0.0" },
-    { name = "python-dotenv", specifier = ">=1.1.1" },
     { name = "safetensors", specifier = ">=0.6" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.35.0" },
 ]
@@ -137,6 +136,7 @@ train = [
     { name = "omegaconf", specifier = ">=2.3.0" },
     { name = "pandas", specifier = ">=2.3.3" },
     { name = "plotly", specifier = ">=6.3.0" },
+    { name = "python-dotenv", specifier = ">=1.1.1" },
     { name = "rapidfuzz", specifier = ">=3.14.5" },
     { name = "requests", specifier = ">=2.32.5" },
     { name = "scikit-learn", specifier = ">=1.7.2" },

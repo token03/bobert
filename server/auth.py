@@ -3,7 +3,6 @@ import hmac
 import json
 import os
 import time
-from http.cookies import SimpleCookie
 from typing import Any
 
 SESSION_COOKIE = "bobert_session"
@@ -40,10 +39,3 @@ def verify(token: str | None) -> dict[str, Any] | None:
     if claims.pop("exp") <= time.time():
         return None
     return claims
-
-
-def cookie_session(header: str | None) -> dict[str, Any] | None:
-    if not header:
-        return None
-    morsel = SimpleCookie(header).get(SESSION_COOKIE)
-    return verify(morsel.value) if morsel else None

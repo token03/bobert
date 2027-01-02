@@ -22,6 +22,7 @@ MAX_BACKOFF_SECONDS = 600.0
 class BeatmapUnavailableError(RuntimeError):
     def __init__(self, beatmap_id: int):
         super().__init__(f"beatmap {beatmap_id} is unavailable")
+        self.beatmap_id = beatmap_id
 
 
 class MirrorsBusyError(RuntimeError):

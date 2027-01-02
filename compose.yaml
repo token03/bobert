@@ -35,20 +35,5 @@ services:
     cap_drop:
       - ALL
 
-  bot:
-    image: bobert
-    command: ["python", "-m", "server.bot"]
-    environment:
-      BOBERT_API_URL: http://api:8000
-      OSU_IRC_USERNAME: ${OSU_IRC_USERNAME}
-      OSU_IRC_PASSWORD: ${OSU_IRC_PASSWORD}
-    depends_on:
-      api:
-        condition: service_healthy
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-
 volumes:
   cache:

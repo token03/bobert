@@ -8,7 +8,7 @@ docker compose up --build api
 
 It runs at `http://127.0.0.1:8008`, with every endpoint listed at `/api/docs`.
 
-The same image runs the bot ([`bot.py`](bot.py)), which answers `/np` and `!r` in osu! chat. In production, [`compose.prod.yaml`](../compose.prod.yaml) adds memory limits and the Cloudflare tunnel.
+The bot ([`bot.py`](bot.py)) runs inside the API and answers `/np` and `!r` in osu! chat. It only logs in when its account is set, which [`compose.prod.yaml`](../compose.prod.yaml) does in production, along with memory limits and the Cloudflare tunnel.
 
 ## Settings
 
@@ -19,5 +19,5 @@ The same image runs the bot ([`bot.py`](bot.py)), which answers `/np` and `!r` i
 | `SESSION_SECRET` | Signs the login cookie |
 | `MIRROR_CONTACT` | How beatmap mirrors can reach you, like a Discord name. Sent with every download |
 | `BEATCONNECT_API_TOKEN` | Optional: also download from Beatconnect |
-| `OSU_IRC_USERNAME`, `OSU_IRC_PASSWORD` | The bot's osu! account |
+| `OSU_IRC_USERNAME`, `OSU_IRC_PASSWORD` | The bot's osu! account, production only |
 | `DEV_USERNAME` | Local only: log in as this player without osu! login |

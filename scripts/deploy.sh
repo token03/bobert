@@ -26,7 +26,7 @@ replace() {
 archive_logs() {
     mkdir -p -- "$(dirname -- "$log_archive")"
     touch -- "$log_archive"
-    { zcat -f -- "$log_archive"; "${compose[@]}" logs --no-color --timestamps api bot; } | tail -c 100M | gzip > "$stage/server.log.gz"
+    { zcat -f -- "$log_archive"; "${compose[@]}" logs --no-color --timestamps api; } | tail -c 100M | gzip > "$stage/server.log.gz"
     mv -f -- "$stage/server.log.gz" "$log_archive"
 }
 rollback() {
@@ -94,5 +94,5 @@ if [ -n "$version" ]; then
     ln -sfn -- "$version" runs/.current
     mv -Tf -- runs/.current runs/current
 fi
-"${compose[@]}" up -d --no-build --pull never --force-recreate --wait --wait-timeout 180 api bot
+"${compose[@]}" up -d --no-build --pull never --force-recreate --remove-orphans --wait --wait-timeout 180 api
 cutover=0
