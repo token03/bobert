@@ -77,17 +77,10 @@ class MirrorPool:
             "https://catboy.best/api/v2/b/{id}",
             "https://catboy.best/api/v2/s/{set_id}",
         )
-        osu_direct = Mirror(
-            "osu.direct",
-            6.0,
-            "https://osu.direct/api/osu/{id}/raw",
-            "https://osu.direct/api/v2/b/{id}",
-            "https://osu.direct/api/v2/s/{set_id}",
-        )
-        self.file_mirrors = [nekoha, hinamizawa, catboy, osu_direct]
-        self.metadata_mirrors = [[nekoha, hinamizawa], [catboy, osu_direct]]
+        self.file_mirrors = [[nekoha, catboy], [hinamizawa]]
+        self.metadata_mirrors = [[nekoha, hinamizawa], [catboy]]
         if beatconnect_token:
-            self.file_mirrors.append(
+            self.file_mirrors[0].append(
                 Mirror(
                     "beatconnect",
                     1.0,
@@ -111,23 +104,28 @@ class MirrorPool:
         patience: float,
     ) -> bytes:
         deadline = time.monotonic() + patience
-        untried = list(self.file_mirrors)
         busy = None
-        while untried:
-            mirror = self._claim(untried, deadline)
-            untried.remove(mirror)
-            url = mirror.file_url.format(id=beatmap_id, set_id=beatmapset_id)
-            try:
-                content = self._get(mirror, url)
-            except MirrorsBusyError as error:
-                busy = error
-                continue
-            if (
-                content is not None
-                and is_osu_file(content)
-                and checksum in (None, hashlib.md5(content).hexdigest())
-            ):
-                return content
+        for tier in self.file_mirrors:
+            untried = list(tier)
+            while untried:
+                try:
+                    mirror = self._claim(untried, deadline)
+                except MirrorsBusyError as error:
+                    busy = error
+                    break
+                untried.remove(mirror)
+                url = mirror.file_url.format(id=beatmap_id, set_id=beatmapset_id)
+                try:
+                    content = self._get(mirror, url)
+                except MirrorsBusyError as error:
+                    busy = error
+                    continue
+                if (
+                    content is not None
+                    and is_osu_file(content)
+                    and checksum in (None, hashlib.md5(content).hexdigest())
+                ):
+                    return content
         raise busy or BeatmapUnavailableError(beatmap_id)
 
     def metadata(self, beatmap_id: int, patience: float) -> dict[str, Any]:

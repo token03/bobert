@@ -63,10 +63,8 @@ def download(jobs: dict[int, tuple[int, str | None]]) -> set[int]:
     )
     failures = read_failures()
     written = set()
-    print(
-        f"Downloading {len(jobs):,} maps from {', '.join(m.name for m in pool.file_mirrors)}",
-        flush=True,
-    )
+    names = ", ".join(mirror.name for tier in pool.file_mirrors for mirror in tier)
+    print(f"Downloading {len(jobs):,} maps from {names}", flush=True)
 
     def fetch(job: tuple[int, tuple[int, str | None]]) -> tuple[int, str | None]:
         beatmap_id, (beatmapset_id, expected) = job
