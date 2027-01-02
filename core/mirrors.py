@@ -52,9 +52,7 @@ class Mirror:
 class MirrorPool:
     def __init__(self, contact: str, beatconnect_token: str | None = None):
         if not contact:
-            raise ValueError(
-                "MIRROR_CONTACT is required: a link where mirrors can reach you"
-            )
+            raise ValueError("MIRROR_CONTACT is required so mirrors can reach you")
         self.mirrors = [
             Mirror("catboy.best", "https://catboy.best/osu/{id}", 2.0),
             Mirror("nekoha", "https://mirror.nekoha.moe/api/osu/{id}", 1.0),
@@ -72,7 +70,7 @@ class MirrorPool:
             )
         self._lock = threading.Lock()
         self._client = httpx.Client(
-            timeout=10, headers={"User-Agent": f"bobert/1.0 (+{contact})"}
+            timeout=10, headers={"User-Agent": f"bobert/1.0 ({contact})"}
         )
 
     def close(self) -> None:
