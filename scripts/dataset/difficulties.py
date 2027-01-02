@@ -9,22 +9,16 @@ from core.artifacts import RunArtifacts, run_modes
 from core.difficulties import (
     COLUMNS,
     UNKNOWN,
-    quantize,
+    calculate_difficulties,
     write_difficulties,
 )
 from core.modes import MODES
-from core.mods import MOD_COMBOS
 from scripts.common.paths import DIFFICULTIES_PATH, RUNS_DIR
 from scripts.dataset.map_table import WORKERS, update_map_table
 
 
 def calculate_row(data: bytes, beatmap: Beatmap) -> dict[str, int]:
-    row = {}
-    difficulties = beatmap.difficulties(list(MOD_COMBOS.values()))
-    for mods, difficulty in zip(MOD_COMBOS, difficulties, strict=True):
-        row[f"stars_{mods}"] = quantize("stars", difficulty.stars)
-        row[f"pp_{mods}"] = quantize("pp", difficulty.max_pp)
-    return row
+    return dict(zip(COLUMNS, calculate_difficulties(beatmap).tolist(), strict=True))
 
 
 def export_mode(artifacts: RunArtifacts) -> None:

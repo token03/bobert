@@ -21,9 +21,10 @@ import numpy as np
 import polars as pl
 import pyarrow as pa
 import torch
+from parsecore_native import Beatmap
 
 from core.artifacts import RunArtifacts, checksum, read_labels, validate_run
-from core.difficulties import Difficulties
+from core.difficulties import COLUMNS, Difficulties, calculate_difficulties
 from core.index import (
     DENSITY_WEIGHT,
     PackedEmbeddings,
@@ -144,12 +145,14 @@ class CachedEmbedding:
     beatmap_id: int
     embedding: np.ndarray
     density: float
+    difficulties: np.ndarray
     metadata: dict[str, Any]
 
 
 @dataclass(frozen=True, slots=True)
 class Candidates:
     ids: np.ndarray
+    rows: dict[int, int]
     embeddings: PackedEmbeddings
     penalties: np.ndarray
     scorer: Scorer
@@ -158,7 +161,7 @@ class Candidates:
     recommendable: np.ndarray
     mode: str
     stars: np.ndarray
-    difficulties: Difficulties | None
+    difficulties: Difficulties
     raw_stats: dict[str, np.ndarray]
     status_groups: dict[str, np.ndarray]
     release_dates: np.ndarray
@@ -171,10 +174,10 @@ class Candidates:
         metadata: pl.DataFrame,
         scorer: Scorer,
         mode: str,
-        stars: np.ndarray,
-        difficulties: Difficulties | None = None,
+        difficulties: Difficulties,
     ) -> Candidates:
         set_ids = metadata["beatmapset_id"].fill_null(-1).to_numpy().astype(np.int64)
+        stars = difficulties.column("stars", "nm")
         columns = metadata.select(
             *(
                 pl.col(column).cast(pl.Float32, strict=False).fill_null(float("nan"))
@@ -188,6 +191,7 @@ class Candidates:
         )
         return cls(
             ids=metadata["id"].to_numpy(),
+            rows={beatmap_id: row for row, beatmap_id in enumerate(metadata["id"])},
             embeddings=embeddings,
             penalties=-penalties.astype(np.float32),
             scorer=scorer,
@@ -210,8 +214,6 @@ class Candidates:
             return modded_stat(name, self.raw_stats[name], self.mode, mods)
         if name == "stars" and mods == "nm":
             return self.stars
-        if self.difficulties is None:
-            return np.full(len(self.ids), np.nan, dtype=np.float32)
         return self.difficulties.column(name, mods)
 
     def histograms(self, mods: str) -> dict[str, dict[str, Any]]:
@@ -293,12 +295,17 @@ def mean_embedding(embeddings: list[np.ndarray]) -> np.ndarray:
 
 
 def _cached_embedding(
-    beatmap_id: int, blob: bytes, density: float, metadata_json: str
+    beatmap_id: int,
+    blob: bytes,
+    density: float,
+    difficulties: bytes,
+    metadata_json: str,
 ) -> CachedEmbedding:
     return CachedEmbedding(
         int(beatmap_id),
         from_bfloat16(np.frombuffer(blob, dtype=np.uint16)),
         float(density),
+        np.frombuffer(difficulties, dtype=np.uint16),
         json.loads(metadata_json),
     )
 
@@ -318,7 +325,7 @@ class SQLiteCache:
                 conn.execute("DROP TABLE IF EXISTS embeddings")
                 conn.execute("DROP TABLE IF EXISTS unavailable_beatmaps")
             conn.execute(
-                "CREATE TABLE IF NOT EXISTS embeddings (beatmap_id INTEGER PRIMARY KEY, embedding BLOB NOT NULL, density REAL NOT NULL, metadata_json TEXT NOT NULL, created_at INTEGER NOT NULL)"
+                "CREATE TABLE IF NOT EXISTS embeddings (beatmap_id INTEGER PRIMARY KEY, embedding BLOB NOT NULL, density REAL NOT NULL, difficulties BLOB NOT NULL, metadata_json TEXT NOT NULL, created_at INTEGER NOT NULL)"
             )
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS unavailable_beatmaps (beatmap_id INTEGER PRIMARY KEY, reason TEXT NOT NULL, created_at INTEGER NOT NULL)"
@@ -337,7 +344,7 @@ class SQLiteCache:
     def get(self, beatmap_id: int) -> CachedEmbedding | None:
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT embedding, density, metadata_json FROM embeddings WHERE beatmap_id = ?",
+                "SELECT embedding, density, difficulties, metadata_json FROM embeddings WHERE beatmap_id = ?",
                 (int(beatmap_id),),
             ).fetchone()
         if row is None:
@@ -347,18 +354,19 @@ class SQLiteCache:
     def list_all(self) -> list[CachedEmbedding]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT beatmap_id, embedding, density, metadata_json FROM embeddings"
+                "SELECT beatmap_id, embedding, density, difficulties, metadata_json FROM embeddings"
             ).fetchall()
         return [_cached_embedding(*row) for row in rows]
 
     def upsert(self, entry: CachedEmbedding) -> None:
         with self._connect() as conn:
             conn.execute(
-                "INSERT OR REPLACE INTO embeddings (beatmap_id, embedding, density, metadata_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO embeddings (beatmap_id, embedding, density, difficulties, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                 (
                     entry.beatmap_id,
                     to_bfloat16(entry.embedding).tobytes(),
                     entry.density,
+                    entry.difficulties.tobytes(),
                     json.dumps(entry.metadata, separators=(",", ":")),
                     int(time.time()),
                 ),
@@ -407,12 +415,8 @@ class Runtime:
         self.index = read_index(artifacts)
         self.labels = read_labels(artifacts)
         self.static_ids = [int(value) for value in self.index.ids]
-        self.static_index = {
-            beatmap_id: row for row, beatmap_id in enumerate(self.static_ids)
-        }
-
-        self.difficulties = Difficulties(artifacts.difficulties, self.index.ids)
-        stars = self.difficulties.column("stars", "nm")
+        difficulties = Difficulties.from_file(artifacts.difficulties, self.index.ids)
+        stars = difficulties.column("stars", "nm")
         beatmaps = mode_beatmaps(self.mode, self.static_ids, stars)
         defaults = (
             beatmaps.filter(
@@ -460,8 +464,7 @@ class Runtime:
             self.static_metadata,
             self.index.scorer,
             self.mode,
-            stars,
-            self.difficulties,
+            difficulties,
         )
         self.histograms: dict[str, dict[str, Any]] = {}
         self.fallback_defaults = [
@@ -491,7 +494,9 @@ class Runtime:
         del beatmaps
         self.inference_semaphore = threading.Semaphore(1)
         cache_path = CACHE_DB.with_name(f"{CACHE_DB.stem}-{self.mode}{CACHE_DB.suffix}")
-        self.cache = SQLiteCache(cache_path, checksum(artifacts.model))
+        self.cache = SQLiteCache(
+            cache_path, f"{checksum(artifacts.model)}:{','.join(COLUMNS)}"
+        )
         self._dynamic_lock = threading.Lock()
         self._dynamic_entries: dict[int, CachedEmbedding] = {}
         self.dynamic: Candidates | None = None
@@ -512,16 +517,22 @@ class Runtime:
     def _add_dynamic(self, entries: list[CachedEmbedding]) -> None:
         with self._dynamic_lock:
             for entry in entries:
-                if entry.beatmap_id not in self.static_index:
+                if entry.beatmap_id not in self.static.rows:
                     self._dynamic_entries[entry.beatmap_id] = entry
             if not self._dynamic_entries:
                 return
             cached = list(self._dynamic_entries.values())
+            difficulties = Difficulties.from_rows(
+                np.stack([entry.difficulties for entry in cached])
+            )
             metadata = pl.DataFrame(
                 [{**entry.metadata, "id": entry.beatmap_id} for entry in cached],
                 schema=self.static.metadata.schema,
                 strict=False,
-            ).with_columns(pl.lit(MODES[self.mode].label).alias("mode"))
+            ).with_columns(
+                pl.lit(MODES[self.mode].label).alias("mode"),
+                difficulty_rating=difficulties.column("stars", "nm"),
+            )
             self.dynamic = Candidates.build(
                 pack_embeddings(
                     np.stack([entry.embedding for entry in cached]), self.index.format
@@ -531,7 +542,7 @@ class Runtime:
                 metadata,
                 self.index.scorer,
                 self.mode,
-                metadata["difficulty_rating"].cast(pl.Float32).to_numpy(),
+                difficulties,
             )
 
     @property
@@ -586,10 +597,10 @@ class Runtime:
     def memory_embedding(
         self, beatmap_id: int
     ) -> tuple[np.ndarray, dict[str, Any]] | None:
-        static_index = self.static_index.get(beatmap_id)
-        if static_index is not None:
-            return self.static.vectors([static_index])[0], self.static_metadata.row(
-                static_index, named=True
+        row = self.static.rows.get(beatmap_id)
+        if row is not None:
+            return self.static.vectors([row])[0], self.static_metadata.row(
+                row, named=True
             )
         return None
 
@@ -597,8 +608,7 @@ class Runtime:
         return [
             beatmap_id
             for beatmap_id in beatmap_ids
-            if beatmap_id not in self.static_index
-            and self.cache.get(beatmap_id) is None
+            if beatmap_id not in self.static.rows and self.cache.get(beatmap_id) is None
         ]
 
     def cached_embedding(
@@ -625,15 +635,21 @@ class Runtime:
             beatmap_id,
             embedding,
             self.index.density(embedding),
+            calculate_difficulties(Beatmap(content)),
             metadata,
         )
         self.cache.upsert(entry)
         self._add_dynamic([entry])
         return embedding
 
+    def pools(self) -> list[Candidates]:
+        return [pool for pool in (self.static, self.dynamic) if pool is not None]
+
     def difficulty(self, stat: str, beatmap_id: int, mods: str) -> float | None:
-        row = self.static_index.get(beatmap_id)
-        return None if row is None else self.difficulties.value(stat, mods, row)
+        for candidates in self.pools():
+            if (row := candidates.rows.get(beatmap_id)) is not None:
+                return candidates.difficulties.value(stat, mods, row)
+        return None
 
     def with_difficulties(
         self, summaries: list[dict[str, Any]], mods: str | None
@@ -641,21 +657,27 @@ class Runtime:
         combos = (
             COMMON_COMBOS if mods in (None, *COMMON_COMBOS) else (*COMMON_COMBOS, mods)
         )
-        rows = {
-            beatmap_id: self.static_index[beatmap_id]
-            for summary in summaries
-            if (beatmap_id := summary["beatmap_id"]) in self.static_index
-        }
         difficulties: dict[int, dict[str, dict[str, float | None]]] = {
-            beatmap_id: {combo: {} for combo in combos} for beatmap_id in rows
+            summary["beatmap_id"]: {combo: {} for combo in combos}
+            for summary in summaries
         }
-        for combo in combos:
-            for stat in ("stars", "pp"):
-                values = self.difficulties.values(stat, combo, list(rows.values()))
-                for beatmap_id, value in zip(rows, values):
-                    difficulties[beatmap_id][combo][stat] = value
+        for candidates in self.pools():
+            rows = {
+                beatmap_id: row
+                for beatmap_id in difficulties
+                if (row := candidates.rows.get(beatmap_id)) is not None
+            }
+            if not rows:
+                continue
+            for combo in combos:
+                for stat in ("stars", "pp"):
+                    values = candidates.difficulties.values(
+                        stat, combo, list(rows.values())
+                    )
+                    for beatmap_id, value in zip(rows, values):
+                        difficulties[beatmap_id][combo][stat] = value
         return [
-            {**summary, "difficulties": difficulties.get(summary["beatmap_id"], {})}
+            {**summary, "difficulties": difficulties[summary["beatmap_id"]]}
             for summary in summaries
         ]
 
@@ -689,9 +711,7 @@ class Runtime:
         spare = max(COPY_CANDIDATES, wanted // 20) if distinct else 0
         count = wanted + spare
         best_by_set: dict[int, tuple[float, Candidates, int]] = {}
-        for candidates in (self.static, self.dynamic):
-            if candidates is None:
-                continue
+        for candidates in self.pools():
             eligible = candidates.eligible(filters, source_ids, source_set_ids)
             rows, scores = candidates.best_per_set(query_embedding, eligible, count)
             for row, score in zip(rows.tolist(), scores.tolist()):
@@ -776,7 +796,7 @@ class RuntimeRegistry:
         if rows.height:
             return metadata_mode(rows.row(0, named=True))
         for mode, runtime in self.runtimes.items():
-            if beatmap_id in runtime.static_index:
+            if beatmap_id in runtime.static.rows:
                 return mode
             cached = runtime.cache.get(beatmap_id)
             if cached is not None:

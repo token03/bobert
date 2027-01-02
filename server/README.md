@@ -1,6 +1,6 @@
 # BoBERT server
 
-The API behind the site, plus the in-game chat bot. The API also embeds maps that aren't in the index yet.
+The API behind the site, plus the in-game chat bot. When someone searches a map that isn't in the index yet, the API embeds it and calculates its stars and pp.
 
 ```sh
 docker compose up --build api
