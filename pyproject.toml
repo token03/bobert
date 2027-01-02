@@ -12,6 +12,7 @@ dependencies = [
     "huggingface-hub>=1.0",
     "numpy>=2.2,<2.3",
     "omegaconf>=2.3.0",
+    "parsecore-native",
     "polars>=1.35.1",
     "pyarrow>=21.0.0",
     "python-dotenv>=1.1.1",
@@ -29,7 +30,6 @@ train = [
     "duckdb>=1.5.4",
     "matplotlib>=3.10.6",
     "pandas>=2.3.3",
-    "parsecore-native",
     "plotly>=6.3.0",
     "rapidfuzz>=3.14.5",
     "requests>=2.32.5",
@@ -97,5 +97,8 @@ torch = [
     { index = "pytorch-cu128", group = "train", marker = "platform_machine == 'x86_64'" },
     { index = "pytorch-cpu", group = "serve" },
 ]
-parsecore-native = { git = "https://github.com/token03/parsecore.git", branch = "native", subdirectory = "native" }
+parsecore-native = [
+    { url = "https://github.com/token03/parsecore/releases/download/native-v0.1.0/parsecore_native-0.1.0-cp310-abi3-manylinux_2_28_x86_64.whl", marker = "platform_machine == 'x86_64'" },
+    { url = "https://github.com/token03/parsecore/releases/download/native-v0.1.0/parsecore_native-0.1.0-cp310-abi3-manylinux_2_28_aarch64.whl", marker = "platform_machine == 'aarch64'" },
+]
 dion = { git = "https://github.com/microsoft/dion.git", rev = "e64832041d8e01989abf609c9550f6307efbff2a" }
