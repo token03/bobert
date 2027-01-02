@@ -41,6 +41,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
+from core.mirrors import MirrorPool, MirrorsUnavailableError
 from core.modes import MODES, ModeName
 from server import auth
 from server.mods import ModCombo, mod_combo
@@ -64,6 +65,7 @@ MAX_RECOMMEND_TOP_K = 1000
 MAX_RECOMMEND_DEPTH = 5000
 MAX_RECOMMEND_SOURCES = 100
 MAX_UNINDEXED_SOURCES = 5
+MIRROR_PATIENCE_SECONDS = 10.0
 DEV_USERNAME = os.getenv("DEV_USERNAME")
 MODE_BY_LABEL = {mode.label: name for name, mode in MODES.items()}
 
@@ -322,12 +324,16 @@ class RequestLoggingMiddleware:
 
 _runtime: RuntimeRegistry | None = None
 _osu: OsuClient | None = None
+_mirrors: MirrorPool | None = None
 _http_client: httpx.AsyncClient | None = None
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global _http_client, _osu, _runtime
+    global _http_client, _mirrors, _osu, _runtime
+    _mirrors = MirrorPool(
+        os.environ["MIRROR_CONTACT"], os.environ.get("BEATCONNECT_API_TOKEN")
+    )
     _http_client = httpx.AsyncClient(
         timeout=20.0,
         limits=httpx.Limits(max_keepalive_connections=50, max_connections=100),
@@ -340,6 +346,8 @@ async def lifespan(_: FastAPI):
     finally:
         await _http_client.aclose()
         _http_client = None
+        _mirrors.close()
+        _mirrors = None
         if _osu is not None:
             _osu.close()
         _osu = None
@@ -360,7 +368,10 @@ app.add_middleware(RequestLoggingMiddleware)
 
 
 @app.exception_handler(OsuUnavailableError)
-def osu_unavailable(_: Request, exc: OsuUnavailableError) -> JSONResponse:
+@app.exception_handler(MirrorsUnavailableError)
+def upstream_unavailable(
+    _: Request, exc: OsuUnavailableError | MirrorsUnavailableError
+) -> JSONResponse:
     return JSONResponse(
         {"detail": str(exc)},
         status_code=503,
@@ -577,13 +588,22 @@ async def recommend(request: Request, payload: RecommendRequest) -> dict[str, An
                         f"beatmap {beatmap_id} is unavailable"
                     )
                 runtime.validate_source(beatmap_id, metadata)
-                content = await get_osu().download(beatmap_id)
+                content = await run_in_threadpool(
+                    get_mirrors().download,
+                    beatmap_id,
+                    metadata["beatmapset_id"],
+                    metadata["checksum"],
+                    MIRROR_PATIENCE_SECONDS,
+                )
                 embedding = await run_in_threadpool(
                     runtime.infer_and_store,
                     beatmap_id,
                     content,
                     metadata,
                 )
+            except MirrorsUnavailableError:
+                get_osu().forget_metadata(beatmap_id)
+                raise
             except BeatmapUnavailableError as exc:
                 await run_in_threadpool(
                     runtime.cache.mark_unavailable, beatmap_id, str(exc)
@@ -735,6 +755,12 @@ def get_osu() -> OsuClient:
     if _osu is None:
         raise RuntimeError("osu client is not initialized")
     return _osu
+
+
+def get_mirrors() -> MirrorPool:
+    if _mirrors is None:
+        raise RuntimeError("mirrors are not initialized")
+    return _mirrors
 
 
 def request_client_ip(scope: dict[str, Any], raw_headers: Any) -> str:

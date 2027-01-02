@@ -13,8 +13,6 @@ from urllib.parse import urlencode
 
 import httpx
 
-from core.osu import is_osu_file
-
 log = logging.getLogger("uvicorn.error")
 
 OSU_API_VERSION = "20241024"
@@ -195,6 +193,9 @@ class OsuClient:
             if task.done() and self._metadata_tasks.get(beatmap_id) is task:
                 self._metadata_tasks.pop(beatmap_id, None)
 
+    def forget_metadata(self, beatmap_id: int) -> None:
+        self._metadata.pop(beatmap_id, None)
+
     async def _fetch_metadata(self, beatmap_id: int) -> dict[str, Any]:
         data = await self._get("beatmaps", [("ids[]", int(beatmap_id))])
         beatmaps = data.get("beatmaps", []) if isinstance(data, dict) else []
@@ -279,19 +280,6 @@ class OsuClient:
                 "x-api-version": OSU_API_VERSION,
             },
         )
-
-    async def download(self, beatmap_id: int) -> bytes:
-        response = await self._send(
-            "GET",
-            f"https://osu.ppy.sh/osu/{int(beatmap_id)}",
-            headers={
-                "User-Agent": "bobert-api/0.1 (+https://osu.ppy.sh)",
-                "Accept": "text/plain,*/*;q=0.8",
-            },
-        )
-        if response.status_code != 200 or not is_osu_file(response.content):
-            raise BeatmapUnavailableError(f"beatmap {beatmap_id} is unavailable")
-        return response.content
 
 
 def parse_beatmap_metadata(beatmap: dict[str, Any]) -> dict[str, Any]:

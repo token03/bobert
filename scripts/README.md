@@ -48,6 +48,7 @@ These go in `.env`, and you only need the ones for the commands you use.
 | For | Keys |
 | --- | --- |
 | osu! API | `OSU_CLIENT_ID`, `OSU_CLIENT_SECRET` |
+| Map downloads | `MIRROR_CONTACT`, a link where the mirrors can reach you |
 | Beatconnect | `BEATCONNECT_API_TOKEN` |
 | Large osu!stats collections | `osu_session`, `osu_stats_session`, `session_data`, `xsrf_token` |
 | `publish` | `HF_TOKEN` |

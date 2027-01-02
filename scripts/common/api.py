@@ -7,6 +7,7 @@ from typing import TypeVar
 import httpx
 from dotenv import load_dotenv
 
+from core.mirrors import parse_retry_after
 from scripts.common.paths import PROJECT_ROOT
 
 T = TypeVar("T")
@@ -31,8 +32,7 @@ def retryable(error: Exception) -> bool:
 def retry_after(error: Exception) -> float | None:
     if not isinstance(error, httpx.HTTPStatusError):
         return None
-    value = error.response.headers.get("retry-after", "")
-    return float(value) if value.isdigit() else None
+    return parse_retry_after(error.response.headers.get("retry-after"))
 
 
 class Throttle:

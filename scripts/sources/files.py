@@ -6,15 +6,14 @@ import tarfile
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
 import httpx
 import polars as pl
 
 from core.artifacts import replace_atomically
+from core.mirrors import MirrorPool, MirrorsUnavailableError
 from core.osu import is_osu_file
-from scripts.common.api import Throttle
 from scripts.common.maps import find_maps, map_id, map_path, read_map, write_map
 from scripts.common.paths import BEATMAPS_DIR, BEATMAPS_PATH, DATA_DIR
 from scripts.common.progress import ProgressLog
@@ -22,52 +21,15 @@ from scripts.common.progress import ProgressLog
 FAILED_DOWNLOADS_PATH = DATA_DIR / ".failed_downloads.json"
 ARCHIVE_INDEX = "https://data.ppy.sh/"
 ARCHIVE_PATTERN = re.compile(r"\d{4}_\d{2}_\d{2}_osu_files\.tar\.bz2")
-BROWSER_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-}
 WORKERS = 8
-
-
-@dataclass
-class Mirror:
-    name: str
-    url: str
-    headers: dict[str, str]
-    throttle: Throttle = field(default_factory=lambda: Throttle(0.5))
-
-    def fetch(self, client: httpx.Client, beatmap_id: int, beatmapset_id: int) -> bytes:
-        url = self.url.format(id=beatmap_id, beatmapset_id=beatmapset_id)
-        try:
-            response = self.throttle(
-                lambda: client.get(url, headers=self.headers).raise_for_status()
-            )
-        except httpx.HTTPStatusError as error:
-            raise ValueError(f"HTTP {error.response.status_code}") from error
-        if not is_osu_file(response.content):
-            raise ValueError(f"invalid .osu file ({len(response.content)} bytes)")
-        return response.content
-
-
-def mirrors() -> list[Mirror]:
-    found = []
-    if token := os.environ.get("BEATCONNECT_API_TOKEN"):
-        found.append(
-            Mirror(
-                "beatconnect",
-                "https://beatconnect.io/osu/{beatmapset_id}/{id}/",
-                {"Token": token},
-            )
-        )
-    found.append(Mirror("catboy.best", "https://catboy.best/osu/{id}", BROWSER_HEADERS))
-    return found
+PATIENCE = 3600.0
 
 
 def checksum(content: bytes) -> str:
     return hashlib.md5(content).hexdigest()
 
 
-def stale_maps(changed: set[int]) -> dict[int, int]:
+def stale_maps(changed: set[int]) -> dict[int, tuple[int, str | None]]:
     catalog = pl.read_parquet(
         BEATMAPS_PATH, columns=["id", "beatmapset_id", "checksum", "deleted_at"]
     )
@@ -83,7 +45,7 @@ def stale_maps(changed: set[int]) -> dict[int, int]:
             beatmap_id in changed
             and checksum(read_map(map_path(beatmap_id, BEATMAPS_DIR))) != expected
         ):
-            stale[beatmap_id] = beatmapset_id
+            stale[beatmap_id] = (beatmapset_id, expected)
     return stale
 
 
@@ -104,36 +66,30 @@ def write_failures(failures: dict[str, str]) -> None:
     )
 
 
-def download(jobs: dict[int, int]) -> set[int]:
-    sources = mirrors()
+def download(jobs: dict[int, tuple[int, str | None]]) -> set[int]:
+    pool = MirrorPool(
+        os.environ.get("MIRROR_CONTACT", ""), os.environ.get("BEATCONNECT_API_TOKEN")
+    )
     failures = read_failures()
     written = set()
     print(
-        f"Downloading {len(jobs):,} maps from {', '.join(m.name for m in sources)}",
+        f"Downloading {len(jobs):,} maps from {', '.join(m.name for m in pool.mirrors)}",
         flush=True,
     )
 
-    def fetch(job: tuple[int, tuple[int, int]]) -> tuple[int, str | None]:
-        start, (beatmap_id, beatmapset_id) = job
-        reasons = []
-        for mirror in sources[start:] + sources[:start]:
-            try:
-                content = mirror.fetch(client, beatmap_id, beatmapset_id)
-            except (httpx.HTTPError, ValueError) as error:
-                reasons.append(f"{mirror.name}: {error}")
-                continue
-            write_map(map_path(beatmap_id, BEATMAPS_DIR), content)
-            return beatmap_id, None
-        return beatmap_id, "; ".join(reasons)
+    def fetch(job: tuple[int, tuple[int, str | None]]) -> tuple[int, str | None]:
+        beatmap_id, (beatmapset_id, expected) = job
+        try:
+            content = pool.download(beatmap_id, beatmapset_id, expected, PATIENCE)
+        except MirrorsUnavailableError as error:
+            return beatmap_id, str(error)
+        write_map(map_path(beatmap_id, BEATMAPS_DIR), content)
+        return beatmap_id, None
 
-    numbered = ((index % len(sources), job) for index, job in enumerate(jobs.items()))
-    pool = ThreadPoolExecutor(WORKERS)
+    workers = ThreadPoolExecutor(WORKERS)
     try:
-        with (
-            httpx.Client(timeout=15) as client,
-            ProgressLog("Downloading", len(jobs)) as progress,
-        ):
-            for beatmap_id, reason in pool.map(fetch, numbered):
+        with ProgressLog("Downloading", len(jobs)) as progress:
+            for beatmap_id, reason in workers.map(fetch, jobs.items()):
                 if reason is None:
                     written.add(beatmap_id)
                     failures.pop(str(beatmap_id), None)
@@ -141,7 +97,8 @@ def download(jobs: dict[int, int]) -> set[int]:
                     failures[str(beatmap_id)] = reason
                 progress.update()
     finally:
-        pool.shutdown(cancel_futures=True)
+        workers.shutdown(cancel_futures=True)
+        pool.close()
         write_failures(failures)
         print(
             f"Downloaded {len(written):,} maps; {len(jobs) - len(written):,} failed",
